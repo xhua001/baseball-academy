@@ -1,0 +1,501 @@
+export type Gender = 'male' | 'female';
+
+export type Position =
+  | 'P'
+  | 'C'
+  | '1B'
+  | '2B'
+  | '3B'
+  | 'SS'
+  | 'LF'
+  | 'CF'
+  | 'RF';
+
+export type Rarity = 'R' | 'SR' | 'SSR';
+
+export type TrainingPointType = 'batting' | 'pitching' | 'stamina' | 'tactics';
+
+export type WeatherType = 'sunny' | 'sakura' | 'rainy' | 'autumn' | 'snowy';
+
+export type FacilityCategory = 'training' | 'study' | 'commercial' | 'decor';
+
+export interface AppearanceConfig {
+  hairStyle: number; // 0..7
+  hairColor: string;
+  eyeStyle: number; // 0..3
+  accessory: number; // 0: none, 1: glasses, 2: headband, 3: bandage
+  uniformId: string;
+}
+
+export interface ProtagonistConfig {
+  name: string;
+  gender: Gender;
+  appearance: AppearanceConfig;
+  position: Position;
+  portraitId?: string;
+}
+
+export interface PlayerStats {
+  // Batter stats (1..99, SSR can break to 110)
+  power: number;
+  contact: number;
+  speed: number;
+  defense: number;
+  arm: number;
+  // Pitcher stats
+  velocity: number; // 115..168 km/h
+  control: number;
+  breaking: number;
+  stamina: number;
+  // Campus stats
+  study: number; // 1..100
+}
+
+export interface Player {
+  id: string;
+  portraitId?: string;
+  portraitEdition?: number;
+  name: string;
+  gender: Gender;
+  grade: 1 | 2 | 3; // 高一, 高二, 高三
+  isProtagonist: boolean;
+  isEasterEggSSR: boolean; // 华堂堂
+  isTwoWay: boolean; // 双刀流（可投可打且不衰减）
+  rarity: Rarity;
+  level: number; // 1..30
+  exp: number;
+  growthPoints: number;
+  position: Position;
+  assignedPosition?: Position;
+  secondaryPositions: Position[];
+  appearance: AppearanceConfig;
+  stats: PlayerStats;
+  fatigue: number; // 0..100
+  morale: number; // 0..100
+  traits: string[]; // trait IDs
+  equipmentIds: string[];
+  suspendedMonths: number; // 挂科禁赛月数
+  battingOrder: number | null; // 1..9 or null (bench)
+  isStartingPitcher: boolean;
+  careerHR: number;
+  careerHits: number;
+  careerStrikeouts: number;
+  // Campus visual position (in grid coords)
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  activityText: string;
+}
+
+export interface FacilityDef {
+  id: string;
+  name: string;
+  category: FacilityCategory;
+  cost: number;
+  upkeep: number;
+  width: number;
+  height: number;
+  unlockReputation: number;
+  color: string;
+  accentColor: string;
+  icon: string;
+  description: string;
+  pointOutput: Partial<Record<TrainingPointType, number>>;
+  statBoost: Partial<PlayerStats>;
+  incomePerMonth: number;
+  fatigueDelta: number; // negative = recovery
+  appeal: number;
+}
+
+export interface PlacedFacility {
+  uid: string;
+  defId: string;
+  gx: number;
+  gy: number;
+  level: number;
+}
+
+export interface ComboDef {
+  id: string;
+  name: string;
+  facilityIds: string[]; // 2 or 3 unique facility defIds within 3x3
+  bonusPoints: Partial<Record<TrainingPointType, number>>;
+  incomeBonus: number;
+  fatigueReduction: number;
+  reputationBonus: number;
+  description: string;
+}
+
+export interface ActiveCombo {
+  comboId: string;
+  anchorUid: string;
+  participantUids: string[];
+}
+
+export interface ManagerGiftDef {
+  id: string;
+  name: string;
+  cost: number;
+  icon: string;
+  description: string;
+  affectionMap: Record<string, number>; // managerId -> affection gain
+}
+
+export interface ManagerStoryEvent {
+  level: 2 | 3 | 4 | 5;
+  title: string;
+  dialogue: string[];
+  rewardText: string;
+}
+
+export interface ManagerDef {
+  id: string;
+  name: string;
+  title: string;
+  archetype: string;
+  portraitUrl: string;
+  themeColor: string;
+  bio: string;
+  activeSkillName: string;
+  activeSkillDesc: string;
+  passiveDescByLevel: Record<2 | 3 | 4 | 5, string>;
+  stories: ManagerStoryEvent[];
+  endingTitle: string;
+  endingText: string;
+  heirloomId: string;
+  heirloomName: string;
+}
+
+export interface ManagerState {
+  id: string;
+  affection: number; // 0..100
+  level: 1 | 2 | 3 | 4 | 5;
+  seenStoryLevels: number[];
+  giftedThisMonth: boolean;
+  wishCompleted: boolean;
+  wishText: string;
+}
+
+export interface RivalSchoolDef {
+  id: string;
+  name: string;
+  region: string;
+  tier: 'practice' | 'spring' | 'summer' | 'national_day';
+  difficulty: number; // 1..10
+  style: string;
+  aceName: string;
+  aceVelocity: number;
+  teamRating: number; // 40..98
+  rewardFunds: number;
+  rewardReputation: number;
+  rewardPoints: Partial<Record<TrainingPointType, number>>;
+  color: string;
+}
+
+export interface TraitDef {
+  id: string;
+  name: string;
+  rarity: Rarity;
+  category: 'batting' | 'pitching' | 'team' | 'legend';
+  description: string;
+  costPoints: number;
+  pointType: TrainingPointType;
+}
+
+export interface EquipmentDef {
+  id: string;
+  name: string;
+  slot: 'bat' | 'glove' | 'cleats' | 'charm';
+  cost: number;
+  description: string;
+  statBonus: Partial<PlayerStats>;
+}
+
+export interface TrainingPreset {
+  id: 'balanced' | 'slugger' | 'pitching' | 'defense' | 'study';
+  name: string;
+  description: string;
+}
+
+export type MatchTournamentType =
+  | 'practice'
+  | 'spring'
+  | 'summer'
+  | 'national_day';
+
+export type MatchTactic =
+  | 'power_swing'
+  | 'contact_hit'
+  | 'bunt'
+  | 'steal'
+  | 'pinch_hit'
+  | 'pitch_challenge'
+  | 'pitch_corner'
+  | 'intentional_walk'
+  | 'infield_in'
+  | 'change_pitcher'
+  | 'youth_spirit'
+  | 'manager_cheer';
+
+export interface ClutchPrompt {
+  inning: number;
+  isTop: boolean;
+  isPlayerBatting: boolean;
+  outs: number;
+  bases: [boolean, boolean, boolean];
+  batterName: string;
+  pitcherName: string;
+  pitcherStaminaPct: number;
+  situationText: string;
+  beginnerHint: string;
+  recommendedTactic: MatchTactic;
+  availableTactics: MatchTactic[];
+}
+
+export interface MatchLogEntry {
+  inning: number;
+  isTop: boolean;
+  text: string;
+  highlight?: 'hr' | 'hit' | 'out' | 'special' | 'score';
+}
+
+export interface MatchState {
+  rival: RivalSchoolDef;
+  tournament: MatchTournamentType;
+  roundName: string;
+  inning: number; // 1..9 (or extra)
+  isTop: boolean; // true = rival bats (or away), false = player bats (home)
+  outs: number;
+  bases: [boolean, boolean, boolean];
+  playerScore: number;
+  rivalScore: number;
+  playerInningScores: number[];
+  rivalInningScores: number[];
+  playerHits: number;
+  rivalHits: number;
+  playerBatterIdx: number;
+  pitcherId: string;
+  pitcherStaminaLeft: number;
+  spiritGauge: number; // 0..100
+  managerCheerUsed: boolean;
+  speed: 1 | 2 | 4;
+  pausedForClutch: ClutchPrompt | null;
+  pendingTactic: MatchTactic | null;
+  finished: boolean;
+  playerWon: boolean;
+  logs: MatchLogEntry[];
+  fastballCutinCount: number;
+  sonicAceTriggered: boolean;
+  lastPlayAnim: {
+    type: 'idle' | 'pitch' | 'hit' | 'hr' | 'out' | 'special';
+    label: string;
+    timestamp: number;
+    batterId?: string;
+    batterName?: string;
+    runsScored?: number;
+    isPlayerHit?: boolean;
+    isGrandSlam?: boolean;
+    pitcherId?: string;
+    pitcherName?: string;
+    pitchVelocity?: number;
+    isPowerFastball?: boolean;
+    isSonicAce?: boolean;
+  };
+}
+
+export type MonthPeriod = 'early' | 'mid' | 'late';
+
+export interface ScheduledMatch {
+  id: string;
+  year: 1 | 2 | 3;
+  month: number; // 1..12
+  period: MonthPeriod;
+  rivalId: string;
+  status: 'scheduled' | 'completed' | 'skipped';
+  triggered?: boolean;
+}
+
+export interface BracketMatchNode {
+  id: string;
+  round: 1 | 2 | 3; // 1=八强, 2=半决赛, 3=决赛
+  slotIndex: number; // 0..3 for R1, 0..1 for R2, 0 for R3
+  homeName: string;
+  awayName: string;
+  rivalId?: string;
+  homeScore?: number;
+  awayScore?: number;
+  winnerName?: string;
+  isPlayerMatch: boolean;
+  played: boolean;
+}
+
+export interface KoshienBracketState {
+  year: 1 | 2 | 3;
+  month: 5 | 8;
+  tournament: 'spring' | 'summer';
+  title: string;
+  currentRound: 1 | 2 | 3;
+  status: 'in_progress' | 'eliminated' | 'champion';
+  eliminatedAtRound?: 1 | 2 | 3;
+  nodes: BracketMatchNode[];
+}
+
+export interface SportsMeetResult {
+  year: number;
+  relayRank: 1 | 2 | 3;
+  baseRunRank: 1 | 2 | 3;
+  pitchTargetRank: 1 | 2 | 3;
+  totalRank: 1 | 2 | 3;
+  reputationGain: number;
+  fundsGain: number;
+  staminaPointsGain: number;
+  affectionGain: number;
+  mvpName: string;
+  summary: string;
+}
+
+export interface PendingEventModal {
+  id: string;
+  type:
+    | 'sports_meet'
+    | 'exam'
+    | 'random'
+    | 'manager_story'
+    | 'combo_discovery'
+    | 'easter_egg'
+    | 'tournament_invite'
+    | 'graduation_notice';
+  title: string;
+  subtitle?: string;
+  body: string[];
+  portraitUrl?: string;
+  portraitLevel?: number;
+  badgeText?: string;
+  choices?: { label: string; effectHint: string; actionId: string }[];
+  sportsMeetResult?: SportsMeetResult;
+}
+
+export interface HallOfFameEntry {
+  id: string;
+  schoolName: string;
+  protagonistName: string;
+  isEasterEggSSR: boolean;
+  finalRank: 'S' | 'A' | 'B' | 'C';
+  score: number;
+  championships: number;
+  endingManagerName: string | null;
+  completedAt: string;
+}
+
+export interface NewGamePlusData {
+  discoveredComboIds: string[];
+  unlockedEndingManagerIds: string[];
+  heirloomEquipmentIds: string[];
+  hallOfFame: HallOfFameEntry[];
+  playthroughCount: number;
+}
+
+export interface GameSettings {
+  fpsCap: 30 | 60;
+  bgmEnabled: boolean;
+  sfxEnabled: boolean;
+  bgmVolume: number;
+  sfxVolume: number;
+}
+
+export interface SponsorDef {
+  id: string;
+  name: string;
+  icon: string;
+  tier: 1 | 2 | 3 | 4;
+  tierLabel: string;
+  unlockReputation: number;
+  requireChampionship?: boolean;
+  requireKoshienChampionOrRep?: number;
+  requireKoshienAdvanceOrRep?: number;
+  baseMonthlyFunds: number;
+  monthlyPoints?: Partial<Record<TrainingPointType, number>>;
+  fatigueReliefBonus?: number;
+  studyGrowthBonus?: number;
+  matchFundsBonusPct?: number;
+  matchReputationBonusPct?: number;
+  description: string;
+}
+
+export interface SponsorState {
+  sponsorId: string;
+  signed: boolean;
+  level: 1 | 2 | 3;
+  satisfaction: number; // 0..100
+}
+
+export interface ClubActivityDef {
+  id: string;
+  name: string;
+  icon: string;
+  costFunds: number;
+  costPoints?: Partial<Record<TrainingPointType, number>>;
+  minReputation?: number;
+  cooldownMonths: number;
+  fatigueDelta: number; // positive = adds fatigue, negative = recovers
+  description: string;
+  effectSummary: string;
+}
+
+export type ConsumableCategory = 'basic' | 'skill' | 'rarity';
+
+export interface ConsumableDef {
+  id: string;
+  name: string;
+  icon: string;
+  category: ConsumableCategory;
+  cost: number;
+  description: string;
+  statBoost?: Partial<PlayerStats>;
+  fatigueDelta?: number;
+  expGain?: number;
+  grantTraitId?: string;
+  upgradeRarityFrom?: 'R' | 'SR';
+  upgradeRarityTo?: 'SR' | 'SSR';
+}
+
+export interface GameState {
+  version: number;
+  schoolName: string;
+  year: 1 | 2 | 3; // 高一, 高二, 高三
+  month: number; // 4..12, 1..3 (academic year starts in April)
+  totalMonthsElapsed: number; // 0..35 (36 months total!)
+  dayProgress: number; // 0..100 within current month
+  weather: WeatherType;
+  gameSpeed: 0 | 0.5 | 1 | 2; // 0 = paused
+  funds: number;
+  reputation: number;
+  points: Record<TrainingPointType, number>;
+  gridWidth: number;
+  gridHeight: number;
+  campusTier: 1 | 2 | 3;
+  facilities: PlacedFacility[];
+  activeCombos: ActiveCombo[];
+  discoveredComboIds: string[];
+  roster: Player[];
+  trainingPreset: TrainingPreset['id'];
+  activeManagerId: string;
+  managers: Record<string, ManagerState>;
+  inventoryEquipment: string[];
+  inventoryConsumables: Record<string, number>;
+  trophies: { year: number; tournament: string; title: string }[];
+  newsTicker: string[];
+  graduated: boolean;
+  freePlayMode: boolean;
+  matchThisMonthDone: boolean;
+  completedPeriodsThisMonth: MonthPeriod[];
+  scheduledMatches: ScheduledMatch[];
+  defeatedPracticeRivalIds: string[];
+  activeBracket: KoshienBracketState | null;
+  sponsors: Record<string, SponsorState>;
+  activitiesUsedThisMonth: number;
+  activityCooldowns: Record<string, number>;
+  championshipsCount: number;
+  playthroughNumber: number;
+}

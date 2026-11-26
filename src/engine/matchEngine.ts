@@ -1,0 +1,870 @@
+import {
+  ClutchPrompt,
+  GameState,
+  MatchState,
+  MatchTactic,
+  MatchTournamentType,
+  Player,
+  RivalSchoolDef,
+  TrainingPointType,
+} from './types';
+import { getEffectiveStats } from './protagonist';
+import { addManagerAffection, getManagerPassiveBonuses } from './managerEngine';
+import {
+  addSponsorSatisfaction,
+  computeMonthlySponsorSummary,
+} from './managementEngine';
+import { addConsumableToInventory, grantPlayerExp } from './progressionEngine';
+import { CONSUMABLE_MAP, rollPostMatchConsumables } from '../data/consumables';
+import { MANAGER_MAP } from '../data/managers';
+
+export const TACTIC_META: Record<
+  MatchTactic,
+  { name: string; desc: string; isOffense: boolean; isSpecial?: boolean }
+> = {
+  power_swing: {
+    name: '全力强振',
+    desc: '本垒打与长打概率大幅上升，但三振风险略增',
+    isOffense: true,
+  },
+  contact_hit: {
+    name: '巧打安打',
+    desc: '稳健击中球心，安打率高、不易双杀',
+    isOffense: true,
+  },
+  bunt: {
+    name: '牺牲触击',
+    desc: '牺牲自己把垒上跑者推进一垒，稳步得分',
+    isOffense: true,
+  },
+  steal: {
+    name: '果断盗垒',
+    desc: '利用跑垒速度推进垒包，打乱对方投手节奏',
+    isOffense: true,
+  },
+  pinch_hit: {
+    name: '王牌代打',
+    desc: '激发打者集中力，本打席打击能力显著增强',
+    isOffense: true,
+  },
+  pitch_challenge: {
+    name: '正面决胜',
+    desc: '全力直球压制，高三振率，略有长打风险',
+    isOffense: false,
+  },
+  pitch_corner: {
+    name: '边角吊打',
+    desc: '精密控球与变化球诱敌，有效降低长打率',
+    isOffense: false,
+  },
+  intentional_walk: {
+    name: '敬远保送',
+    desc: '避开对方重炮手，抓下一棒制造双杀机会',
+    isOffense: false,
+  },
+  infield_in: {
+    name: '趋前防守',
+    desc: '防止三垒跑者轻松回本垒得分，压制滚地球',
+    isOffense: false,
+  },
+  change_pitcher: {
+    name: '更换投手',
+    desc: '派上体力充沛的后援投手稳住局面',
+    isOffense: false,
+  },
+  youth_spirit: {
+    name: '青春魂·必杀',
+    desc: '消耗60点士气！全属性爆发，触发王牌必杀演出！',
+    isOffense: true,
+    isSpecial: true,
+  },
+  manager_cheer: {
+    name: '经理人应援',
+    desc: '每场限1次（需经理人Lv.4）：发动专属强力应援！',
+    isOffense: true,
+    isSpecial: true,
+  },
+};
+
+function getLineup(roster: Player[]): Player[] {
+  const starters = roster
+    .filter((p) => p.battingOrder !== null)
+    .sort((a, b) => (a.battingOrder ?? 99) - (b.battingOrder ?? 99));
+  if (starters.length >= 9) return starters.slice(0, 9);
+  return roster.slice(0, 9);
+}
+
+function getStartingPitcher(roster: Player[]): Player {
+  return (
+    roster.find((p) => p.isStartingPitcher) ||
+    roster.find((p) => p.position === 'P') ||
+    roster[0]
+  );
+}
+
+export function createMatchState(
+  state: GameState,
+  rival: RivalSchoolDef,
+  tournament: MatchTournamentType,
+  roundName: string
+): MatchState {
+  const pitcher = getStartingPitcher(state.roster);
+  const pStats = getEffectiveStats(pitcher);
+
+  return {
+    rival,
+    tournament,
+    roundName,
+    inning: 1,
+    isTop: true, // Top = rival bats, Bottom = player bats
+    outs: 0,
+    bases: [false, false, false],
+    playerScore: 0,
+    rivalScore: 0,
+    playerInningScores: Array(9).fill(0),
+    rivalInningScores: Array(9).fill(0),
+    playerHits: 0,
+    rivalHits: 0,
+    playerBatterIdx: 0,
+    pitcherId: pitcher.id,
+    pitcherStaminaLeft: Math.max(40, pStats.stamina + 25),
+    spiritGauge: 35,
+    managerCheerUsed: false,
+    speed: 1,
+    pausedForClutch: null,
+    pendingTactic: null,
+    finished: false,
+    playerWon: false,
+    logs: [
+      {
+        inning: 1,
+        isTop: true,
+        text: `⚾ ${roundName} 正式开球！${state.schoolName} VS ${rival.name}（先发投手：${pitcher.name}${pitcher.isEasterEggSSR ? ' [SSR双刀流ACE]' : ''}）`,
+        highlight: 'special',
+      },
+    ],
+    fastballCutinCount: 0,
+    sonicAceTriggered: false,
+    lastPlayAnim: { type: 'idle', label: '比赛开始', timestamp: Date.now() },
+  };
+}
+
+function advanceRunners(
+  bases: [boolean, boolean, boolean],
+  advanceBy: number
+): { newBases: [boolean, boolean, boolean]; runs: number } {
+  let runs = 0;
+  const next: [boolean, boolean, boolean] = [false, false, false];
+  for (let i = 2; i >= 0; i--) {
+    if (bases[i]) {
+      const dest = i + advanceBy;
+      if (dest >= 3) runs += 1;
+      else next[dest] = true;
+    }
+  }
+  if (advanceBy >= 4) {
+    runs += 1;
+  } else if (advanceBy >= 1) {
+    next[advanceBy - 1] = true;
+  }
+  return { newBases: next, runs };
+}
+
+function buildClutchPrompt(
+  match: MatchState,
+  state: GameState,
+  batter: Player | null,
+  pitcher: Player
+): ClutchPrompt {
+  const isPlayerBatting = !match.isTop;
+  const pMaxStam = Math.max(40, getEffectiveStats(pitcher).stamina + 25);
+  const staminaPct = Math.round((match.pitcherStaminaLeft / pMaxStam) * 100);
+  const bonuses = getManagerPassiveBonuses(state);
+  const [b1, b2, b3] = match.bases;
+  const basesLoaded = b1 && b2 && b3;
+  const runnerInScoring = b2 || b3;
+
+  if (isPlayerBatting) {
+    const tactics: MatchTactic[] = ['power_swing', 'contact_hit', 'bunt', 'steal'];
+    if (match.spiritGauge >= 60) tactics.push('youth_spirit');
+    if (bonuses.canUseActiveSkill && !match.managerCheerUsed) {
+      tactics.push('manager_cheer');
+    }
+
+    let recommended: MatchTactic = 'contact_hit';
+    let hint = '推荐【巧打安打】：稳健把球送进外野，串联攻势得分！';
+    if (match.spiritGauge >= 60 && (basesLoaded || match.inning >= 7)) {
+      recommended = 'youth_spirit';
+      hint = '士气已满！强烈推荐发动【青春魂·必杀】一举击溃对手！';
+    } else if (b3 && match.outs < 2) {
+      recommended = 'contact_hit';
+      hint = '三垒有人且不到2出局！推荐【巧打安打】或【牺牲触击】大概率送回1分！';
+    } else if (batter && getEffectiveStats(batter).power >= 75) {
+      recommended = 'power_swing';
+      hint = `${batter.name} 力量出众！推荐【全力强振】冲击全垒打！`;
+    }
+
+    return {
+      inning: match.inning,
+      isTop: match.isTop,
+      isPlayerBatting: true,
+      outs: match.outs,
+      bases: [...match.bases] as [boolean, boolean, boolean],
+      batterName: batter ? batter.name : '打者',
+      pitcherName: match.rival.aceName,
+      pitcherStaminaPct: 70,
+      situationText: basesLoaded
+        ? `第${match.inning}局下半 · ${match.outs}出局满垒绝佳机会！`
+        : runnerInScoring
+          ? `第${match.inning}局下半 · ${match.outs}出局得点圈有人！`
+          : `第${match.inning}局下半 · 关键追分/制胜时刻！`,
+      beginnerHint: hint,
+      recommendedTactic: recommended,
+      availableTactics: tactics,
+    };
+  } else {
+    const tactics: MatchTactic[] = [
+      'pitch_challenge',
+      'pitch_corner',
+      'infield_in',
+      'intentional_walk',
+      'change_pitcher',
+    ];
+    if (match.spiritGauge >= 60) tactics.push('youth_spirit');
+    if (bonuses.canUseActiveSkill && !match.managerCheerUsed) {
+      tactics.push('manager_cheer');
+    }
+
+    let recommended: MatchTactic = 'pitch_corner';
+    let hint = '推荐【边角吊打】：用变化球诱使对手打出软弱滚地球。';
+    if (staminaPct <= 28) {
+      recommended = 'change_pitcher';
+      hint = `投手 ${pitcher.name} 体力仅剩 ${staminaPct}%！推荐【更换投手】避免失分。`;
+    } else if (b3 && match.outs < 2) {
+      recommended = 'infield_in';
+      hint = '对手三垒有人！推荐【趋前防守】封锁本垒得分路线。';
+    } else if (pitcher.isEasterEggSSR || getEffectiveStats(pitcher).velocity >= 148) {
+      recommended = 'pitch_challenge';
+      hint = `王牌 ${pitcher.name} 球威惊人！推荐【正面决胜】直接三振对手！`;
+    }
+
+    return {
+      inning: match.inning,
+      isTop: match.isTop,
+      isPlayerBatting: false,
+      outs: match.outs,
+      bases: [...match.bases] as [boolean, boolean, boolean],
+      batterName: `${match.rival.name}中心棒次`,
+      pitcherName: pitcher.name,
+      pitcherStaminaPct: staminaPct,
+      situationText:
+        staminaPct <= 28
+          ? `第${match.inning}局上半 · 投手体力告急！`
+          : basesLoaded
+            ? `第${match.inning}局上半 · ${match.outs}出局满垒危机！`
+            : `第${match.inning}局上半 · 对手得点圈威胁！`,
+      beginnerHint: hint,
+      recommendedTactic: recommended,
+      availableTactics: tactics,
+    };
+  }
+}
+
+export function shouldTriggerClutch(
+  match: MatchState,
+  pitcher: Player
+): boolean {
+  if (match.finished || match.pendingTactic) return false;
+  const pMaxStam = Math.max(40, getEffectiveStats(pitcher).stamina + 25);
+  const staminaPct = (match.pitcherStaminaLeft / pMaxStam) * 100;
+  const [b1, b2, b3] = match.bases;
+  const basesLoaded = b1 && b2 && b3;
+  const scoringPos = b2 || b3;
+  const closeGame = Math.abs(match.playerScore - match.rivalScore) <= 2;
+
+  if (!match.isTop && (basesLoaded || (scoringPos && match.inning >= 6))) {
+    return true;
+  }
+  if (!match.isTop && match.inning >= 8 && closeGame && match.outs === 0) {
+    return true;
+  }
+  if (match.isTop && (basesLoaded || (scoringPos && match.inning >= 7 && closeGame))) {
+    return true;
+  }
+  if (match.isTop && staminaPct <= 25 && match.outs === 0) {
+    return true;
+  }
+  return false;
+}
+
+export function stepMatchPlateAppearance(
+  match: MatchState,
+  state: GameState,
+  chosenTactic?: MatchTactic | null,
+  skipClutchCheck = false
+): MatchState {
+  if (match.finished) return match;
+
+  const lineup = getLineup(state.roster);
+  const pitcher =
+    state.roster.find((p) => p.id === match.pitcherId) ||
+    getStartingPitcher(state.roster);
+  const batter = lineup[match.playerBatterIdx % lineup.length];
+
+  const tactic = chosenTactic ?? match.pendingTactic;
+  match.pausedForClutch = null;
+  match.pendingTactic = null;
+
+  // Check clutch moment if no tactic already applied
+  if (!tactic && !skipClutchCheck && shouldTriggerClutch(match, pitcher)) {
+    match.pausedForClutch = buildClutchPrompt(match, state, batter, pitcher);
+    return match;
+  }
+
+  // Handle special tactics before plate appearance resolution
+  let bonusAttack = 0;
+  let bonusHR = 0;
+  let bonusDefense = 0;
+  let specialLabel = '';
+
+  if (tactic === 'youth_spirit' && match.spiritGauge >= 60) {
+    match.spiritGauge -= 60;
+    bonusAttack += 26;
+    bonusHR += 0.22;
+    bonusDefense += 26;
+    specialLabel = '🔥【青春魂·必杀】发动！';
+  } else if (tactic === 'manager_cheer' && !match.managerCheerUsed) {
+    match.managerCheerUsed = true;
+    const activeMgr = MANAGER_MAP[state.activeManagerId];
+    if (state.activeManagerId === 'xiaoxia') {
+      match.pitcherStaminaLeft += 40;
+      match.spiritGauge = Math.min(100, match.spiritGauge + 30);
+      bonusAttack += 16;
+      bonusDefense += 16;
+    } else if (state.activeManagerId === 'zhiqiu') {
+      bonusAttack += 24;
+      bonusDefense += 24;
+    } else {
+      match.spiritGauge = 100;
+      bonusAttack += 20;
+      bonusHR += 0.16;
+      bonusDefense += 20;
+    }
+    match.logs.push({
+      inning: match.inning,
+      isTop: match.isTop,
+      text: `💖 ${activeMgr?.name || '经理人'}发动【${activeMgr?.activeSkillName || '应援'}】！全场沸腾！`,
+      highlight: 'special',
+    });
+  } else if (tactic === 'change_pitcher' && match.isTop) {
+    const relief = state.roster.find(
+      (p) => p.id !== pitcher.id && (p.position === 'P' || p.isTwoWay) && p.suspendedMonths === 0
+    );
+    if (relief) {
+      match.pitcherId = relief.id;
+      match.pitcherStaminaLeft = Math.max(45, getEffectiveStats(relief).stamina + 25);
+      match.logs.push({
+        inning: match.inning,
+        isTop: true,
+        text: `🔄 监督果断换投！${relief.name} 登板接管投手丘！`,
+        highlight: 'special',
+      });
+    }
+  } else if (tactic === 'intentional_walk' && match.isTop) {
+    const { newBases, runs } = advanceRunners(match.bases, 1);
+    match.bases = newBases;
+    if (runs > 0) {
+      match.rivalScore += runs;
+      match.rivalInningScores[match.inning - 1] =
+        (match.rivalInningScores[match.inning - 1] || 0) + runs;
+    }
+    match.logs.push({
+      inning: match.inning,
+      isTop: true,
+      text: `🛡️ 敬远保送对手强打，准备抓下一棒制造双杀。`,
+      highlight: 'out',
+    });
+    return match;
+  }
+
+  // Resolve plate appearance
+  if (!match.isTop) {
+    // === PLAYER BATTING ===
+    const bStats = getEffectiveStats(batter);
+    let power = bStats.power;
+    let contact = bStats.contact;
+
+    // Trait modifiers
+    const [b1, b2, b3] = match.bases;
+    if (batter.traits.includes('bases_loaded_king') && (b2 || b3)) {
+      power += 15;
+      contact += 15;
+    }
+    if (batter.traits.includes('clutch_soul') && match.playerScore < match.rivalScore) {
+      power += 10;
+      contact += 10;
+    }
+    if (batter.traits.includes('absolute_ace') && (b2 || b3 || match.inning >= 8)) {
+      power = Math.round(power * 1.2);
+      contact = Math.round(contact * 1.2);
+    }
+
+    // Tactic modifiers
+    if (tactic === 'power_swing') {
+      power += 18;
+      contact -= 6;
+      bonusHR += 0.1;
+    } else if (tactic === 'contact_hit') {
+      contact += 16;
+      bonusHR -= 0.04;
+    } else if (tactic === 'bunt') {
+      if (match.outs < 2 && (b1 || b2 || b3)) {
+        const { newBases, runs } = advanceRunners(match.bases, 1);
+        // Remove batter from 1st base since it's a sacrifice bunt
+        newBases[0] = false;
+        match.bases = newBases;
+        match.outs += 1;
+        if (runs > 0) {
+          match.playerScore += runs;
+          match.playerInningScores[match.inning - 1] =
+            (match.playerInningScores[match.inning - 1] || 0) + runs;
+        }
+        match.logs.push({
+          inning: match.inning,
+          isTop: false,
+          text: `⚾ ${batter.name} 精准牺牲触击成功！${runs > 0 ? `跑者冲回本垒得 ${runs} 分！` : '跑者稳步推进！'}`,
+          highlight: runs > 0 ? 'score' : 'hit',
+        });
+        match.playerBatterIdx += 1;
+        match.lastPlayAnim = { type: 'hit', label: '牺牲触击成功', timestamp: Date.now() };
+        return checkHalfInningEnd(match, state);
+      }
+    } else if (tactic === 'steal' && (b1 || b2)) {
+      const stealChance = Math.min(0.9, 0.45 + bStats.speed / 160 + (batter.traits.includes('speedster') ? 0.2 : 0));
+      if (Math.random() < stealChance) {
+        const { newBases, runs } = advanceRunners(match.bases, 1);
+        newBases[0] = false;
+        match.bases = newBases;
+        if (runs > 0) {
+          match.playerScore += runs;
+          match.playerInningScores[match.inning - 1] =
+            (match.playerInningScores[match.inning - 1] || 0) + runs;
+        }
+        match.logs.push({
+          inning: match.inning,
+          isTop: false,
+          text: `⚡ 疾风盗垒成功！对方捕手传球不及！`,
+          highlight: 'hit',
+        });
+      } else {
+        match.outs += 1;
+        match.bases = [false, match.bases[1], match.bases[2]];
+        match.logs.push({
+          inning: match.inning,
+          isTop: false,
+          text: `❌ 盗垒遭对手捕手狙杀出局！`,
+          highlight: 'out',
+        });
+        match.lastPlayAnim = { type: 'out', label: '盗垒出局', timestamp: Date.now() };
+        return checkHalfInningEnd(match, state);
+      }
+    }
+
+    const rivalPitchRating = match.rival.teamRating;
+    const hitProb = Math.min(
+      0.68,
+      Math.max(0.14, 0.28 + (contact + bonusAttack - rivalPitchRating) / 165)
+    );
+    const hrProb = Math.min(
+      0.34,
+      Math.max(0.02, 0.05 + (power + bonusAttack - rivalPitchRating) / 260 + bonusHR)
+    );
+
+    const roll = Math.random();
+    if (roll < hrProb) {
+      const { newBases, runs } = advanceRunners(match.bases, 4);
+      match.bases = newBases;
+      match.playerScore += runs;
+      match.playerInningScores[match.inning - 1] =
+        (match.playerInningScores[match.inning - 1] || 0) + runs;
+      match.playerHits += 1;
+      batter.careerHR += 1;
+      batter.careerHits += 1;
+      match.spiritGauge = Math.min(
+        100,
+        match.spiritGauge + (batter.traits.includes('dual_legend') ? 30 : 18)
+      );
+      match.logs.push({
+        inning: match.inning,
+        isTop: false,
+        text: `${specialLabel} 💥 ${batter.name} 轰出惊天 ${runs === 4 ? '满贯全垒打' : runs > 1 ? `${runs}分本垒打` : '阳春全垒打'}！！`,
+        highlight: 'hr',
+      });
+      match.lastPlayAnim = {
+        type: 'hr',
+        label: `${batter.name} 全垒打 +${runs}分!`,
+        timestamp: Date.now(),
+        batterId: batter.id,
+        batterName: batter.name,
+        runsScored: runs,
+        isPlayerHit: true,
+        isGrandSlam: runs === 4,
+      };
+    } else if (roll < hitProb) {
+      const basesGain = Math.random() < 0.28 + power / 320 ? 2 : 1;
+      const { newBases, runs } = advanceRunners(match.bases, basesGain);
+      match.bases = newBases;
+      match.playerScore += runs;
+      match.playerInningScores[match.inning - 1] =
+        (match.playerInningScores[match.inning - 1] || 0) + runs;
+      match.playerHits += 1;
+      batter.careerHits += 1;
+      match.spiritGauge = Math.min(100, match.spiritGauge + 10);
+      match.logs.push({
+        inning: match.inning,
+        isTop: false,
+        text: `${specialLabel} ✨ ${batter.name} 击出${basesGain === 2 ? '二垒长打' : '清脆安打'}！${runs > 0 ? `送回 ${runs} 分！` : ''}`,
+        highlight: runs > 0 ? 'score' : 'hit',
+      });
+      match.lastPlayAnim = {
+        type: 'hit',
+        label: runs > 0 ? `安打得分 +${runs}` : '安打上垒',
+        timestamp: Date.now(),
+      };
+    } else {
+      match.outs += 1;
+      match.spiritGauge = Math.min(100, match.spiritGauge + 4);
+      match.logs.push({
+        inning: match.inning,
+        isTop: false,
+        text: `⚾ ${batter.name} 击球被外野手稳稳接杀（${match.outs}出局）。`,
+        highlight: 'out',
+      });
+      match.lastPlayAnim = { type: 'out', label: '接杀出局', timestamp: Date.now() };
+    }
+    match.playerBatterIdx += 1;
+  } else {
+    // === RIVAL BATTING (PLAYER PITCHING) ===
+    const curPitcher =
+      state.roster.find((p) => p.id === match.pitcherId) || pitcher;
+    const pStats = getEffectiveStats(curPitcher);
+    const pMaxStam = Math.max(40, pStats.stamina + 25);
+    const fatiguePenalty = match.pitcherStaminaLeft <= pMaxStam * 0.25 ? 16 : 0;
+
+    let pitchPower =
+      (pStats.velocity - 108) * 1.35 +
+      pStats.control * 0.45 +
+      pStats.breaking * 0.45 -
+      fatiguePenalty +
+      bonusDefense;
+
+    if (curPitcher.traits.includes('absolute_ace') && (match.bases[1] || match.bases[2] || match.inning >= 8)) {
+      pitchPower *= 1.22;
+    }
+    if (curPitcher.traits.includes('doctor_k')) pitchPower += 8;
+    if (curPitcher.traits.includes('intimidator')) pitchPower += 10;
+
+    if (tactic === 'pitch_challenge') pitchPower += 10;
+    if (tactic === 'pitch_corner') pitchPower += 12;
+    if (tactic === 'infield_in') pitchPower += 8;
+
+    const staminaCost = curPitcher.traits.includes('iron_arm') ? 4 : 6;
+    match.pitcherStaminaLeft = Math.max(0, match.pitcherStaminaLeft - staminaCost);
+
+    const rivalHitProb = Math.min(
+      0.55,
+      Math.max(0.11, 0.27 + (match.rival.teamRating - pitchPower) / 160)
+    );
+    const rivalHrProb = Math.min(
+      0.16,
+      Math.max(0.01, 0.04 + (match.rival.teamRating - pitchPower) / 310)
+    );
+
+    const roll = Math.random();
+    if (roll < rivalHrProb) {
+      const { newBases, runs } = advanceRunners(match.bases, 4);
+      match.bases = newBases;
+      match.rivalScore += runs;
+      match.rivalInningScores[match.inning - 1] =
+        (match.rivalInningScores[match.inning - 1] || 0) + runs;
+      match.rivalHits += 1;
+      match.logs.push({
+        inning: match.inning,
+        isTop: true,
+        text: `⚠️ ${match.rival.name} 强棒抓到失投，轰出 ${runs} 分全垒打！`,
+        highlight: 'hr',
+      });
+      match.lastPlayAnim = {
+        type: 'hr',
+        label: `对手本垒打 -${runs}`,
+        timestamp: Date.now(),
+        batterName: `${match.rival.name} 强棒`,
+        runsScored: runs,
+        isPlayerHit: false,
+        isGrandSlam: runs === 4,
+      };
+    } else if (roll < rivalHitProb) {
+      const basesGain = Math.random() < 0.24 ? 2 : 1;
+      const { newBases, runs } = advanceRunners(match.bases, basesGain);
+      match.bases = newBases;
+      match.rivalScore += runs;
+      match.rivalInningScores[match.inning - 1] =
+        (match.rivalInningScores[match.inning - 1] || 0) + runs;
+      match.rivalHits += 1;
+      match.logs.push({
+        inning: match.inning,
+        isTop: true,
+        text: `📢 ${match.rival.name} 敲出安打！${runs > 0 ? `对方拿下 ${runs} 分。` : '跑者上垒。'}`,
+        highlight: runs > 0 ? 'score' : 'hit',
+      });
+      match.lastPlayAnim = { type: 'hit', label: '对手安打', timestamp: Date.now() };
+    } else {
+      match.outs += 1;
+      const isK = Math.random() < 0.45 + (pStats.velocity - 130) / 100;
+      if (isK) curPitcher.careerStrikeouts += 1;
+      match.spiritGauge = Math.min(100, match.spiritGauge + 8);
+      const effectiveVel =
+        tactic === 'youth_spirit'
+          ? Math.min(168, pStats.velocity + 4)
+          : tactic === 'pitch_challenge'
+            ? Math.min(168, pStats.velocity + 2)
+            : pStats.velocity;
+      const isKeyFastballEvent =
+        isK || tactic === 'pitch_challenge' || tactic === 'youth_spirit';
+      const isSonic = effectiveVel >= 160;
+      const canTriggerFastball =
+        effectiveVel >= 150 &&
+        isKeyFastballEvent &&
+        (match.fastballCutinCount < 3 || (isSonic && !match.sonicAceTriggered));
+
+      if (canTriggerFastball) {
+        match.fastballCutinCount += 1;
+        if (isSonic) match.sonicAceTriggered = true;
+      }
+
+      match.logs.push({
+        inning: match.inning,
+        isTop: true,
+        text: `${specialLabel} 🔥 ${curPitcher.name} ${isK ? `飙出 ${effectiveVel}km/h 霸气三振` : `以 ${effectiveVel}km/h 刚速球压制对手出局`}！（${match.outs}出局）`,
+        highlight: canTriggerFastball ? 'special' : 'out',
+      });
+      match.lastPlayAnim = {
+        type: 'out',
+        label: isK ? `三振出局! ${effectiveVel}km/h` : '精彩守备出局',
+        timestamp: Date.now(),
+        pitcherId: curPitcher.id,
+        pitcherName: curPitcher.name,
+        pitchVelocity: effectiveVel,
+        isPowerFastball: canTriggerFastball,
+        isSonicAce: canTriggerFastball && isSonic,
+      };
+    }
+  }
+
+  // Keep log size tidy
+  if (match.logs.length > 60) {
+    match.logs = match.logs.slice(-60);
+  }
+
+  return checkHalfInningEnd(match, state);
+}
+
+function checkHalfInningEnd(match: MatchState, state: GameState): MatchState {
+  // Walk-off win in bottom of 9th+!
+  if (!match.isTop && match.inning >= 9 && match.playerScore > match.rivalScore) {
+    match.finished = true;
+    match.playerWon = true;
+    match.logs.push({
+      inning: match.inning,
+      isTop: false,
+      text: `🏆 再见安打！${state.schoolName} ${match.playerScore}:${match.rivalScore} 绝杀击败 ${match.rival.name}！！`,
+      highlight: 'special',
+    });
+    return match;
+  }
+
+  if (match.outs >= 3) {
+    match.outs = 0;
+    match.bases = [false, false, false];
+
+    if (match.isTop) {
+      // If top of 9th+ finished and home team already leads -> game over!
+      if (match.inning >= 9 && match.playerScore > match.rivalScore) {
+        match.finished = true;
+        match.playerWon = true;
+        match.logs.push({
+          inning: match.inning,
+          isTop: true,
+          text: `🏆 比赛结束！${state.schoolName} ${match.playerScore}:${match.rivalScore} 战胜 ${match.rival.name}！`,
+          highlight: 'special',
+        });
+        return match;
+      }
+      match.isTop = false;
+    } else {
+      // End of full inning
+      // Dual-legend pitcher recovers stamina between innings
+      const p = state.roster.find((pl) => pl.id === match.pitcherId);
+      if (p?.traits.includes('dual_legend')) {
+        match.pitcherStaminaLeft += 8;
+      }
+
+      if (match.inning >= 9 && match.playerScore !== match.rivalScore) {
+        match.finished = true;
+        match.playerWon = match.playerScore > match.rivalScore;
+        match.logs.push({
+          inning: match.inning,
+          isTop: false,
+          text: match.playerWon
+            ? `🏆 胜利！${state.schoolName} ${match.playerScore}:${match.rivalScore} 击败 ${match.rival.name}！`
+            : `💦 惜败……${state.schoolName} ${match.playerScore}:${match.rivalScore} 不敌 ${match.rival.name}，擦干眼泪继续特训！`,
+          highlight: 'special',
+        });
+        return match;
+      }
+
+      // Cap extra innings at 12
+      if (match.inning >= 12) {
+        match.finished = true;
+        match.playerWon = match.playerScore >= match.rivalScore;
+        return match;
+      }
+
+      match.inning += 1;
+      match.isTop = true;
+      if (match.playerInningScores.length < match.inning) {
+        match.playerInningScores.push(0);
+        match.rivalInningScores.push(0);
+      }
+    }
+  }
+  return match;
+}
+
+export function applyMatchRewards(
+  state: GameState,
+  match: MatchState,
+  playedPeriod?: 'early' | 'mid' | 'late'
+): {
+  fundsGain: number;
+  reputationGain: number;
+  pointsGain: Partial<Record<TrainingPointType, number>>;
+  newlyDefeatedPracticeRival: boolean;
+  droppedConsumables: string[];
+} {
+  const bonuses = getManagerPassiveBonuses(state);
+  const spSummary = computeMonthlySponsorSummary(state);
+  const winMult = match.playerWon ? 1.0 : 0.45;
+  const fundsGain = Math.round(
+    match.rival.rewardFunds * winMult * bonuses.incomeMult * spSummary.matchFundsMult
+  );
+  const reputationGain = Math.round(
+    match.rival.rewardReputation *
+      winMult *
+      bonuses.reputationMult *
+      spSummary.matchReputationMult
+  );
+  const pointsGain: Partial<Record<TrainingPointType, number>> = {};
+
+  state.funds += fundsGain;
+  state.reputation += reputationGain;
+  if (!Array.isArray(state.completedPeriodsThisMonth)) {
+    state.completedPeriodsThisMonth = [];
+  }
+  if (!Array.isArray(state.defeatedPracticeRivalIds)) {
+    state.defeatedPracticeRivalIds = [];
+  }
+
+  let newlyDefeatedPracticeRival = false;
+  if (match.tournament === 'practice') {
+    const slot =
+      playedPeriod ||
+      (['early', 'mid', 'late'] as const).find(
+        (p) => !state.completedPeriodsThisMonth.includes(p)
+      ) ||
+      'late';
+    if (!state.completedPeriodsThisMonth.includes(slot)) {
+      state.completedPeriodsThisMonth.push(slot);
+    }
+    state.matchThisMonthDone = state.completedPeriodsThisMonth.length >= 3;
+    if (match.playerWon && !state.defeatedPracticeRivalIds.includes(match.rival.id)) {
+      state.defeatedPracticeRivalIds.push(match.rival.id);
+      newlyDefeatedPracticeRival = true;
+    }
+  } else if (match.tournament === 'national_day') {
+    if (!state.completedPeriodsThisMonth.includes('mid')) {
+      state.completedPeriodsThisMonth.push('mid');
+    }
+    state.matchThisMonthDone = state.completedPeriodsThisMonth.length >= 3;
+  } else if (!state.activeBracket) {
+    state.matchThisMonthDone = true;
+  }
+
+  for (const [k, v] of Object.entries(match.rival.rewardPoints)) {
+    const pt = k as TrainingPointType;
+    if (typeof v === 'number') {
+      const gained = Math.round(v * winMult * bonuses.trainingPointsMult);
+      pointsGain[pt] = gained;
+      state.points[pt] += gained;
+    }
+  }
+
+  // Player fatigue, morale & EXP update
+  for (const p of state.roster) {
+    if (p.battingOrder !== null || p.isStartingPitcher) {
+      p.fatigue = Math.min(100, p.fatigue + (match.playerWon ? 10 : 14));
+      p.morale = Math.min(100, Math.max(30, p.morale + (match.playerWon ? 8 : -5)));
+      grantPlayerExp(p, match.playerWon ? 75 : 45);
+    } else {
+      grantPlayerExp(p, match.playerWon ? 25 : 15);
+    }
+  }
+
+  // Post-match food & drink drops
+  const droppedConsumables = rollPostMatchConsumables(
+    match.rival,
+    match.tournament,
+    match.playerWon
+  );
+  for (const itemId of droppedConsumables) {
+    addConsumableToInventory(state, itemId, 1);
+  }
+
+  // Manager affection & sponsor satisfaction boost on win
+  addManagerAffection(state, state.activeManagerId, match.playerWon ? 6 : 2);
+  if (match.playerWon) {
+    addSponsorSatisfaction(state, match.tournament === 'practice' ? 12 : 22);
+  }
+
+  // Trophy for winning single-match official tournaments (Koshien 3-round awards trophy on Finals win)
+  const isKoshienManaged =
+    Boolean(state.activeBracket) &&
+    (match.tournament === 'spring' || match.tournament === 'summer');
+  if (match.playerWon && match.tournament !== 'practice' && !isKoshienManaged) {
+    const labelMap: Record<MatchTournamentType, string> = {
+      practice: '练习赛',
+      spring: '春季甲子园',
+      summer: '夏季全国甲子园',
+      national_day: '10月国庆赛会',
+    };
+    state.championshipsCount += 1;
+    state.trophies.push({
+      year: state.year,
+      tournament: labelMap[match.tournament],
+      title: `高${state.year}年 ${labelMap[match.tournament]} · 击败${match.rival.name}`,
+    });
+  }
+
+  const dropNote =
+    droppedConsumables.length > 0
+      ? ` 获得食饮：${droppedConsumables.map((id) => CONSUMABLE_MAP[id]?.name || id).join('、')}`
+      : '';
+  state.newsTicker.unshift(
+    match.playerWon
+      ? `🏆 ${match.roundName}捷报：本校 ${match.playerScore}:${match.rivalScore} 战胜 ${match.rival.name}！${dropNote}`
+      : `⚾ ${match.roundName}战报：本校 ${match.playerScore}:${match.rivalScore} 惜败 ${match.rival.name}，全队斗志更盛！`
+  );
+  if (state.newsTicker.length > 12) state.newsTicker.length = 12;
+
+  return { fundsGain, reputationGain, pointsGain, newlyDefeatedPracticeRival, droppedConsumables };
+}

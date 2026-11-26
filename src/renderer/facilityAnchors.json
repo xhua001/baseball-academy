@@ -1,0 +1,114 @@
+{
+  "classroom": [
+    30,
+    30
+  ],
+  "library": [
+    30,
+    32
+  ],
+  "cafeteria": [
+    30,
+    24
+  ],
+  "shower_room": [
+    30,
+    24
+  ],
+  "infirmary": [
+    30,
+    23
+  ],
+  "clubroom": [
+    30,
+    16
+  ],
+  "dormitory": [
+    30,
+    36
+  ],
+  "music_room": [
+    30,
+    23
+  ],
+  "video_room": [
+    30,
+    21
+  ],
+  "gym": [
+    62,
+    23
+  ],
+  "ramen_shop": [
+    30,
+    19
+  ],
+  "baseball_shop": [
+    30,
+    19
+  ],
+  "trophy_hall": [
+    30,
+    24
+  ],
+  "bakery_cafe": [
+    30,
+    17
+  ],
+  "batting_cage": [
+    30,
+    15
+  ],
+  "bullpen": [
+    30,
+    12
+  ],
+  "infield_ground": [
+    62,
+    7
+  ],
+  "running_track": [
+    30,
+    -1
+  ],
+  "indoor_dome": [
+    62,
+    14
+  ],
+  "tee_net": [
+    30,
+    14
+  ],
+  "radar_mound": [
+    30,
+    12
+  ],
+  "pro_stadium": [
+    62,
+    12
+  ],
+  "sakura_tree": [
+    24,
+    29
+  ],
+  "bench": [
+    16,
+    6
+  ],
+  "stone_path": [
+    32,
+    0
+  ],
+  "night_lights": [
+    12,
+    22
+  ],
+  "fountain": [
+    20,
+    8
+  ],
+  "vending_machine": [
+    30,
+    16
+  ]
+}

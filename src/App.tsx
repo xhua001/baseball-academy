@@ -1,0 +1,1450 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  GameSettings,
+  GameState,
+  MatchState,
+  MatchTournamentType,
+  MonthPeriod,
+  NewGamePlusData,
+  PendingEventModal,
+  Player,
+  ProtagonistConfig,
+  RivalSchoolDef,
+  ScheduledMatch,
+  TrainingPointType,
+} from './engine/types';
+import {
+  PERIOD_META,
+  advanceKoshienBracket,
+  advanceOneMonth,
+  applyRandomEventChoice,
+  computeGraduationReport,
+  createNewGameState,
+  expandCampus,
+  getScheduledMatchForMonth,
+  getScheduledMatchesForMonth,
+  getTournamentForMonth,
+  markScheduledMatchStatus,
+  recruitPlayerFromRival,
+  trainPlayerWithPoints,
+} from './engine/seasonEngine';
+import {
+  getPendingMatchesForCurrentMonth,
+} from './engine/managementEngine';
+import {
+  demolishFacility,
+  placeFacilityOnCampus,
+  relocateFacility,
+  upgradeFacility,
+} from './engine/campusEngine';
+import { giveGiftToManager } from './engine/managerEngine';
+import { applyMatchRewards, createMatchState } from './engine/matchEngine';
+import {
+  listSaveSlots,
+  loadGameFromSlot,
+  loadNewGamePlusData,
+  loadSettings,
+  saveGameToSlot,
+  saveGraduationToNewGamePlus,
+  saveSettings,
+  SaveSlotId,
+} from './engine/saveManager';
+import { audioEngine } from './engine/audioEngine';
+import {
+  CampusCamera,
+  CampusInteractionState,
+  computeAutoFitCamera,
+  renderIsometricCampus,
+  screenToGrid,
+  stepCampusChibiMovement,
+} from './renderer/isoCampusCanvas';
+import { FACILITY_MAP } from './data/facilities';
+import { COMBO_MAP } from './data/combos';
+import { MANAGER_MAP } from './data/managers';
+import { RIVAL_SCHOOLS, generateRecruitCandidatesForRival } from './data/rivals';
+import { EQUIPMENTS, TRAITS } from './data/traits';
+import { ManagerPortrait } from './renderer/animeArt';
+import { TitleScreen } from './components/TitleScreen';
+import { ProtagonistCreator } from './components/ProtagonistCreator';
+import { MatchView } from './components/MatchView';
+import { PointsGuideModal } from './components/PointsGuideModal';
+import { ScheduleModal } from './components/ScheduleModal';
+import { KoshienBracketModal } from './components/KoshienBracketModal';
+import { PostMatchRecruitModal } from './components/PostMatchRecruitModal';
+import { ManagementModal } from './components/ManagementModal';
+import {
+  BuildModal,
+  ComboModal,
+  EventModal,
+  GraduationModal,
+  ManagerModal,
+  MatchSelectModal,
+  RosterModal,
+  SettingsModal,
+} from './components/GameModals';
+
+type ScreenMode = 'title' | 'create' | 'campus' | 'match';
+
+const WEATHER_ICON: Record<GameState['weather'], string> = {
+  sunny: '☀️ 晴',
+  sakura: '🌸 樱风',
+  rainy: '🌧️ 雨',
+  autumn: '🍁 秋晴',
+  snowy: '❄️ 雪',
+};
+
+export const App: React.FC = () => {
+  const [screen, setScreen] = useState<ScreenMode>('title');
+  const [state, setState] = useState<GameState | null>(null);
+  const [activeMatch, setActiveMatch] = useState<MatchState | null>(null);
+  const [ngPlus, setNgPlus] = useState<NewGamePlusData>(() => loadNewGamePlusData());
+  const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
+  const [saveSlots, setSaveSlots] = useState(() => listSaveSlots());
+
+  const [openModal, setOpenModal] = useState<
+    | null
+    | 'build'
+    | 'combo'
+    | 'roster'
+    | 'manager'
+    | 'match_select'
+    | 'settings'
+    | 'points'
+    | 'schedule'
+    | 'bracket'
+    | 'management'
+  >(null);
+  const [pointsFocusType, setPointsFocusType] = useState<TrainingPointType | null>(null);
+  const [scheduledReminder, setScheduledReminder] = useState<ScheduledMatch | null>(null);
+  const [monthEndGuard, setMonthEndGuard] = useState<string[] | null>(null);
+  const [pendingMatchReturn, setPendingMatchReturn] = useState<{
+    source: 'scheduled' | 'koshien';
+    rival: RivalSchoolDef;
+    tournament: MatchTournamentType;
+    roundName: string;
+    period?: MonthPeriod;
+    reminder?: ScheduledMatch;
+  } | null>(null);
+  const [pendingRecruit, setPendingRecruit] = useState<{
+    rival: RivalSchoolDef;
+    candidates: Player[];
+  } | null>(null);
+  const activeMatchPeriodRef = useRef<MonthPeriod | undefined>(undefined);
+  const monthEndWarnedMonthRef = useRef<number>(-1);
+  const scheduledReminderRef = useRef<ScheduledMatch | null>(null);
+  scheduledReminderRef.current = scheduledReminder;
+  const monthEndGuardRef = useRef<string[] | null>(null);
+  monthEndGuardRef.current = monthEndGuard;
+  const pendingRecruitRef = useRef(pendingRecruit);
+  pendingRecruitRef.current = pendingRecruit;
+  const [eventQueue, setEventQueue] = useState<PendingEventModal[]>([]);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Campus Canvas interaction state
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stateRef = useRef<GameState | null>(null);
+  stateRef.current = state;
+
+  const camRef = useRef<CampusCamera>({ offsetX: 0, offsetY: 18, zoom: 1.0 });
+  const hasAutoFittedRef = useRef(false);
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchRef = useRef<{ active: boolean; startDist: number; startZoom: number }>({
+    active: false,
+    startDist: 0,
+    startZoom: 1,
+  });
+  const dragRef = useRef<{ active: boolean; moved: boolean; sx: number; sy: number; ox: number; oy: number }>({
+    active: false,
+    moved: false,
+    sx: 0,
+    sy: 0,
+    ox: 0,
+    oy: 0,
+  });
+
+  const [inter, setInter] = useState<CampusInteractionState>({
+    buildDefId: null,
+    blueprintMode: false,
+    relocatingUid: null,
+    hoverGrid: null,
+    selectedFacilityUid: null,
+  });
+  const interRef = useRef(inter);
+  interRef.current = inter;
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2400);
+  };
+
+  useEffect(() => {
+    audioEngine.updateSettings(settings);
+    saveSettings(settings);
+  }, [settings]);
+
+  // Auto-pause & silent auto-save when Android app goes to background!
+  useEffect(() => {
+    const onVis = () => {
+      if (document.hidden && stateRef.current) {
+        saveGameToSlot('auto', stateRef.current);
+        setSaveSlots(listSaveSlots());
+        audioEngine.stopBgm();
+      } else if (!document.hidden && screen === 'campus') {
+        audioEngine.startBgm('campus');
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [screen]);
+
+  // Campus render & real-time loop (respects 30/60fps cap)
+  useEffect(() => {
+    if (screen !== 'campus') return;
+    let raf = 0;
+    let lastFrame = performance.now();
+    let monthAccum = 0;
+
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      const minDelta = 1000 / settings.fpsCap;
+      const dtMs = now - lastFrame;
+      if (dtMs < minDelta * 0.9) return;
+      lastFrame = now;
+      const dtSec = Math.min(0.1, dtMs / 1000);
+
+      const st = stateRef.current;
+      if (!st) return;
+
+      // Move chibi players
+      const paused =
+        st.gameSpeed === 0 ||
+        st.graduated ||
+        openModal !== null ||
+        eventQueue.length > 0 ||
+        scheduledReminderRef.current !== null ||
+        monthEndGuardRef.current !== null ||
+        pendingRecruitRef.current !== null ||
+        interRef.current.blueprintMode ||
+        interRef.current.buildDefId !== null ||
+        interRef.current.selectedFacilityUid !== null;
+
+      if (!paused) {
+        stepCampusChibiMovement(st, dtSec);
+        // Slower, comfortable pace: 1x ≈ 30s/month (~10s per period), 0.5x ≈ 60s/month, 2x ≈ 15s/month
+        monthAccum += dtSec * st.gameSpeed * 3.33;
+        if (monthAccum >= 2) {
+          const delta = Math.floor(monthAccum);
+          monthAccum -= delta;
+          st.dayProgress += delta;
+          if (st.dayProgress >= 95 && monthEndWarnedMonthRef.current !== st.totalMonthsElapsed) {
+            const pendingList = getPendingMatchesForCurrentMonth(st);
+            if (pendingList.length > 0) {
+              st.dayProgress = 95;
+              monthEndWarnedMonthRef.current = st.totalMonthsElapsed;
+              setMonthEndGuard(pendingList);
+              setState({ ...st });
+              return;
+            }
+          }
+          if (st.dayProgress >= 100) {
+            // Mark any leftover unplayed scheduled matches in leaving month as skipped
+            for (const sm of getScheduledMatchesForMonth(st, st.year, st.month)) {
+              if (sm.status === 'scheduled') sm.status = 'skipped';
+            }
+            const { events } = advanceOneMonth(st);
+            monthEndWarnedMonthRef.current = -1;
+            saveGameToSlot('auto', st);
+            setSaveSlots(listSaveSlots());
+            if (events.length > 0) {
+              setEventQueue((q) => [...q, ...events]);
+            }
+          } else {
+            const dueList = getScheduledMatchesForMonth(st, st.year, st.month);
+            const due = dueList.find(
+              (s) =>
+                s.status === 'scheduled' &&
+                !s.triggered &&
+                !(st.completedPeriodsThisMonth || []).includes(s.period) &&
+                st.dayProgress >= PERIOD_META[s.period].triggerProgress
+            );
+            if (due) {
+              due.triggered = true;
+              setScheduledReminder({ ...due });
+            }
+          }
+          setState({ ...st });
+        }
+      }
+
+      const canvas = canvasRef.current;
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          const rect = canvas.getBoundingClientRect();
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          const cssW = Math.max(320, rect.width);
+          const cssH = Math.max(240, rect.height);
+          const targetW = Math.round(cssW * dpr);
+          const targetH = Math.round(cssH * dpr);
+          if (canvas.width !== targetW || canvas.height !== targetH) {
+            canvas.width = targetW;
+            canvas.height = targetH;
+          }
+          if (!hasAutoFittedRef.current && rect.width >= 200 && rect.height >= 200) {
+            camRef.current = computeAutoFitCamera(cssW, cssH, st.gridWidth, st.gridHeight);
+            hasAutoFittedRef.current = true;
+          }
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          renderIsometricCampus(
+            ctx,
+            cssW,
+            cssH,
+            st,
+            camRef.current,
+            interRef.current,
+            now / 1000
+          );
+        }
+      }
+    };
+
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [screen, settings.fpsCap, openModal, eventQueue.length]);
+
+  const handleCreateConfirm = (schoolName: string, config: ProtagonistConfig) => {
+    const fresh = createNewGameState(schoolName, config, ngPlus);
+    hasAutoFittedRef.current = false;
+    setState(fresh);
+    saveGameToSlot('auto', fresh);
+    setSaveSlots(listSaveSlots());
+    setScreen('campus');
+    audioEngine.startBgm('campus');
+
+    const protag = fresh.roster.find((p) => p.isProtagonist);
+    if (protag?.isEasterEggSSR) {
+      audioEngine.playSfx('easter_egg');
+      setEventQueue([
+        {
+          id: 'easter_egg_intro',
+          type: 'easter_egg',
+          title: '🌟 传说降临：SSR 双刀流【华堂堂】入学！',
+          subtitle: '隐藏传奇彩蛋已激活！',
+          badgeText: 'SSR 传奇王牌',
+          body: [
+            '全国棒球界震动！百年一遇的天才双刀流王牌「华堂堂」正式加入本校！',
+            '初始球速 155km/h + 顶级强打，自带【绝世双刀流】与【绝对王牌】双重 SSR 特质！',
+            '快建造设施、培养经理人好感度，在高中三年里横扫春夏大会与10月国庆赛会吧！',
+          ],
+        },
+      ]);
+    }
+  };
+
+  const handleLoadSlot = (slotId: SaveSlotId) => {
+    const loaded = loadGameFromSlot(slotId);
+    if (!loaded) return;
+    hasAutoFittedRef.current = false;
+    setState(loaded);
+    setScreen('campus');
+    audioEngine.startBgm('campus');
+    showToast('存档读取成功！');
+  };
+
+  const pushManagerStoryIfNeeded = (managerId: string, level: 2 | 3 | 4 | 5) => {
+    const def = MANAGER_MAP[managerId];
+    const story = def?.stories.find((s) => s.level === level);
+    if (!def || !story || !state) return;
+    state.managers[managerId].seenStoryLevels.push(level);
+    audioEngine.playSfx('heart');
+    setEventQueue((q) => [
+      ...q,
+      {
+        id: `mgr_story_${managerId}_${level}`,
+        type: 'manager_story',
+        title: `💖 ${def.name}好感度 Lv.${level} · 《${story.title}》`,
+        subtitle: story.rewardText,
+        portraitUrl: def.portraitUrl,
+        portraitLevel: level,
+        body: story.dialogue,
+      },
+    ]);
+  };
+
+  const adjustCampusZoom = (delta: number) => {
+    camRef.current.zoom = Number(
+      Math.min(1.8, Math.max(0.55, camRef.current.zoom + delta)).toFixed(2)
+    );
+  };
+
+  const recenterCampusCamera = () => {
+    const canvas = canvasRef.current;
+    if (!canvas || !state) return;
+    const rect = canvas.getBoundingClientRect();
+    camRef.current = computeAutoFitCamera(
+      Math.max(320, rect.width),
+      Math.max(240, rect.height),
+      state.gridWidth,
+      state.gridHeight
+    );
+  };
+
+  // Canvas pointer handlers (pan + touch pinch-to-zoom + tap-to-build / relocate / select)
+  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointersRef.current.size === 2) {
+      const pts = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      pinchRef.current = {
+        active: true,
+        startDist: Math.max(10, dist),
+        startZoom: camRef.current.zoom,
+      };
+      dragRef.current.active = false;
+      return;
+    }
+    if (pointersRef.current.size === 1 && !pinchRef.current.active) {
+      dragRef.current = {
+        active: true,
+        moved: false,
+        sx: e.clientX,
+        sy: e.clientY,
+        ox: camRef.current.offsetX,
+        oy: camRef.current.offsetY,
+      };
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    if (pointersRef.current.has(e.pointerId)) {
+      pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    if (pointersRef.current.size === 2 && pinchRef.current.active) {
+      const pts = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      const nextZoom = pinchRef.current.startZoom * (dist / pinchRef.current.startDist);
+      camRef.current.zoom = Number(Math.min(1.8, Math.max(0.55, nextZoom)).toFixed(2));
+      return;
+    }
+
+    const rect = canvas.getBoundingClientRect();
+    const lx = e.clientX - rect.left;
+    const ly = e.clientY - rect.top;
+
+    if (dragRef.current.active && !pinchRef.current.active) {
+      const dx = e.clientX - dragRef.current.sx;
+      const dy = e.clientY - dragRef.current.sy;
+      if (Math.hypot(dx, dy) > 8) {
+        dragRef.current.moved = true;
+        camRef.current.offsetX = dragRef.current.ox + dx;
+        camRef.current.offsetY = dragRef.current.oy + dy;
+      }
+    }
+
+    if (interRef.current.buildDefId || interRef.current.relocatingUid) {
+      const g = screenToGrid(lx, ly, camRef.current, rect.width, rect.height);
+      setInter((cur) => ({ ...cur, hoverGrid: g }));
+    }
+  };
+
+  const onPointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size === 0) {
+      pinchRef.current.active = false;
+      dragRef.current.active = false;
+    }
+  };
+
+  const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pinchRef.current.active) {
+      if (pointersRef.current.size === 0) {
+        pinchRef.current.active = false;
+      }
+      dragRef.current.active = false;
+      return;
+    }
+    const wasMoved = dragRef.current.moved;
+    dragRef.current.active = false;
+    if (wasMoved || !state || !canvasRef.current) return;
+
+    const rect = canvasRef.current.getBoundingClientRect();
+    const lx = e.clientX - rect.left;
+    const ly = e.clientY - rect.top;
+    const { gx, gy } = screenToGrid(
+      lx,
+      ly,
+      camRef.current,
+      rect.width,
+      rect.height
+    );
+
+    // 1. Build mode
+    if (inter.buildDefId) {
+      const res = placeFacilityOnCampus(state, inter.buildDefId, gx, gy);
+      if (res.ok) {
+        audioEngine.playSfx('build');
+        setState({ ...state });
+        setInter((cur) => ({ ...cur, buildDefId: null, hoverGrid: null }));
+        showToast(`建造成功！`);
+        if (res.newlyDiscoveredCombos.length > 0) {
+          audioEngine.playSfx('levelup');
+          const c = COMBO_MAP[res.newlyDiscoveredCombos[0]];
+          if (c) {
+            setEventQueue((q) => [
+              ...q,
+              {
+                id: `combo_${c.id}`,
+                type: 'combo_discovery',
+                title: `✨ 发现全新校园相性：【${c.name}】！`,
+                subtitle: `声望 +${c.reputationBonus}`,
+                body: [c.description],
+              },
+            ]);
+          }
+        }
+      } else if (res.error) {
+        showToast(res.error);
+      }
+      return;
+    }
+
+    // 2. Blueprint relocating mode
+    if (inter.relocatingUid) {
+      const res = relocateFacility(state, inter.relocatingUid, gx, gy);
+      if (res.ok) {
+        audioEngine.playSfx('build');
+        setState({ ...state });
+        setInter((cur) => ({ ...cur, relocatingUid: null, hoverGrid: null }));
+        showToast('建筑已移动至新位置！');
+      } else {
+        showToast('该位置无法放置');
+      }
+      return;
+    }
+
+    // 3. Click on existing facility
+    const clicked = state.facilities.find((f) => {
+      const def = FACILITY_MAP[f.defId];
+      if (!def) return false;
+      return gx >= f.gx && gx < f.gx + def.width && gy >= f.gy && gy < f.gy + def.height;
+    });
+
+    if (clicked) {
+      if (inter.blueprintMode) {
+        setInter((cur) => ({ ...cur, relocatingUid: clicked.uid, selectedFacilityUid: null }));
+        showToast(`正在搬迁【${FACILITY_MAP[clicked.defId]?.name}】，点击空地放置`);
+      } else {
+        setInter((cur) => ({ ...cur, selectedFacilityUid: clicked.uid }));
+      }
+    } else {
+      setInter((cur) => ({ ...cur, selectedFacilityUid: null }));
+    }
+  };
+
+  const onWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    const next = Math.min(1.8, Math.max(0.55, camRef.current.zoom - e.deltaY * 0.001));
+    camRef.current.zoom = next;
+  };
+
+  // Render Title / Creator / Match / Campus
+  if (screen === 'title') {
+    return (
+      <>
+        <TitleScreen
+          saveSlots={saveSlots}
+          ngPlus={ngPlus}
+          onStartNew={() => setScreen('create')}
+          onLoadSlot={handleLoadSlot}
+        />
+        <div className="portrait-hint">
+          <div style={{ fontSize: 40 }}>📱↻</div>
+          <h2>请将手机横屏游玩</h2>
+          <p>《青春全垒打：棒球学院物语》为安卓横屏专属体验</p>
+        </div>
+      </>
+    );
+  }
+
+  if (screen === 'create') {
+    return (
+      <ProtagonistCreator
+        onConfirm={handleCreateConfirm}
+        onBack={() => setScreen('title')}
+      />
+    );
+  }
+
+  if (screen === 'match' && state && activeMatch) {
+    return (
+      <MatchView
+        gameState={state}
+        initialMatch={activeMatch}
+        onFinishMatch={(finalMatch) => {
+          const playedPeriod = activeMatchPeriodRef.current;
+          activeMatchPeriodRef.current = undefined;
+          const reward = applyMatchRewards(state, finalMatch, playedPeriod);
+          markScheduledMatchStatus(state, state.year, state.month, 'completed', playedPeriod);
+
+          let toastMsg = `${finalMatch.playerWon ? '🏆 胜利' : '💪 完赛'}！资金 +¥${reward.fundsGain}，声望 +${reward.reputationGain}`;
+
+          if (
+            state.activeBracket &&
+            (finalMatch.tournament === 'spring' || finalMatch.tournament === 'summer')
+          ) {
+            const kRes = advanceKoshienBracket(
+              state,
+              finalMatch.playerWon,
+              finalMatch.playerScore,
+              finalMatch.rivalScore
+            );
+            if (kRes.champion) {
+              toastMsg = `🏆🏆 恭喜夺得【${state.activeBracket.title}】总冠军！！`;
+            } else if (!kRes.finished) {
+              toastMsg = `🔥 甲子园晋级！赛后冰敷疲劳 -${kRes.fatigueRecovered}%，准备下一轮！`;
+            } else {
+              toastMsg = `⚾ 甲子园止步${kRes.roundName}，资金 +¥${reward.fundsGain}`;
+            }
+            setOpenModal('bracket');
+          } else if (reward.newlyDefeatedPracticeRival) {
+            const uniformId =
+              state.roster.find((p) => p.isProtagonist)?.appearance.uniformId ||
+              'classic_stripe';
+            const candidates = generateRecruitCandidatesForRival(finalMatch.rival, uniformId);
+            setPendingRecruit({ rival: finalMatch.rival, candidates });
+          }
+
+          setState({ ...state });
+          setActiveMatch(null);
+          setScreen('campus');
+          saveGameToSlot('auto', state);
+          setSaveSlots(listSaveSlots());
+          showToast(toastMsg);
+        }}
+      />
+    );
+  }
+
+  if (!state) return null;
+
+  const activeMgrDef = MANAGER_MAP[state.activeManagerId];
+  const activeMgrState = state.managers[state.activeManagerId];
+  const currentTour = getTournamentForMonth(state.month, state.year);
+  const selectedFac = inter.selectedFacilityUid
+    ? state.facilities.find((f) => f.uid === inter.selectedFacilityUid)
+    : null;
+  const gradReport = state.graduated ? computeGraduationReport(state) : null;
+
+  const commitAdvanceMonth = (st: GameState) => {
+    for (const sm of getScheduledMatchesForMonth(st, st.year, st.month)) {
+      if (sm.status === 'scheduled') sm.status = 'skipped';
+    }
+    const { events } = advanceOneMonth(st);
+    monthEndWarnedMonthRef.current = -1;
+    saveGameToSlot('auto', st);
+    setSaveSlots(listSaveSlots());
+    const nextSched = getScheduledMatchForMonth(st, st.year, st.month);
+    if (
+      nextSched &&
+      nextSched.status === 'scheduled' &&
+      !nextSched.triggered &&
+      !st.matchThisMonthDone
+    ) {
+      nextSched.triggered = true;
+      setScheduledReminder({ ...nextSched });
+    }
+    setState({ ...st });
+    if (events.length > 0) setEventQueue((q) => [...q, ...events]);
+  };
+
+  const periodText =
+    state.dayProgress < 34 ? '上旬' : state.dayProgress < 68 ? '中旬' : '下旬';
+
+  return (
+    <div className="app-root">
+      {/* Fullscreen 2.5D Isometric Campus Canvas */}
+      <canvas
+        ref={canvasRef}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        onWheel={onWheel}
+        style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
+      />
+
+      {/* TOP HUD BAR */}
+      <div className="hud-top">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <span className="hud-pill hud-date-pill" style={{ background: '#f59e0b', color: '#451a03' }}>
+            <span>
+              📅 高{state.year}年 {state.month}月·{periodText} ({state.totalMonthsElapsed}/36)
+            </span>
+            <span className="hud-month-bar" aria-hidden="true">
+              <span
+                className="hud-month-bar-fill"
+                style={{ width: `${Math.min(100, Math.max(4, state.dayProgress))}%` }}
+              />
+            </span>
+          </span>
+          <span className="hud-pill">{WEATHER_ICON[state.weather]}</span>
+          <button
+            className="btn btn-sm btn-light"
+            style={{ minHeight: 28, padding: '2px 8px' }}
+            onClick={() =>
+              setState({
+                ...state,
+                gameSpeed:
+                  state.gameSpeed === 0
+                    ? 0.5
+                    : state.gameSpeed === 0.5
+                      ? 1
+                      : state.gameSpeed === 1
+                        ? 2
+                        : 0,
+              })
+            }
+          >
+            {state.gameSpeed === 0
+              ? '⏸ 暂停'
+              : state.gameSpeed === 0.5
+                ? '🐢 0.5x'
+                : state.gameSpeed === 1
+                  ? '▶ 1x'
+                  : '⏩ 2x'}
+          </button>
+          <button
+            className="btn btn-sm btn-gold"
+            style={{ minHeight: 28, padding: '2px 8px' }}
+            onClick={() => {
+              const pendingList = getPendingMatchesForCurrentMonth(state);
+              if (pendingList.length > 0) {
+                setMonthEndGuard(pendingList);
+              } else {
+                commitAdvanceMonth(state);
+              }
+            }}
+          >
+            ⏭ 下个月
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <span className="hud-pill" style={{ color: '#fde047' }}>
+            💰 ¥{state.funds}
+          </span>
+          <span className="hud-pill" style={{ color: '#93c5fd' }}>
+            ⭐ 声望 {state.reputation}
+          </span>
+          <button
+            type="button"
+            className="hud-pill hud-points-btn"
+            onClick={() => {
+              setPointsFocusType(null);
+              setOpenModal('points');
+            }}
+            title="点击查看 4 类训练/技能点数的获取途径与月产预估"
+          >
+            <span>🏏打{state.points.batting}</span>
+            <span>⚾投{state.points.pitching}</span>
+            <span>🏃体{state.points.stamina}</span>
+            <span>📚战{state.points.tactics}</span>
+            <span className="hud-points-help">?</span>
+          </button>
+          <button
+            className="btn btn-sm btn-light"
+            style={{ minHeight: 28, padding: '2px 8px' }}
+            onClick={() => setOpenModal('settings')}
+          >
+            ⚙️
+          </button>
+        </div>
+      </div>
+
+      {/* LEFT HUD: Active Manager & Current Goal */}
+      <div className="hud-left">
+        <div
+          className="hud-card"
+          style={{ display: 'flex', gap: 8, alignItems: 'center', cursor: 'pointer' }}
+          onClick={() => setOpenModal('manager')}
+        >
+          <ManagerPortrait managerId={activeMgrDef.id} level={activeMgrState.level} size={46} />
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 900, fontSize: 12 }}>{activeMgrDef.name}</div>
+            <div style={{ fontSize: 11, color: '#db2777', fontWeight: 700 }}>
+              💖 Lv.{activeMgrState.level} ({activeMgrState.affection}%)
+            </div>
+          </div>
+        </div>
+
+        {state.activeBracket && state.activeBracket.status === 'in_progress' ? (
+          <div
+            className="hud-card"
+            style={{ background: '#fef08a', borderColor: '#d97706', cursor: 'pointer' }}
+            onClick={() => setOpenModal('bracket')}
+          >
+            <div style={{ fontWeight: 900, color: '#9a3412' }}>
+              🏟️ 甲子园第 {state.activeBracket.currentRound} 轮
+            </div>
+            <div style={{ fontSize: 11, fontWeight: 700 }}>{state.activeBracket.title}</div>
+          </div>
+        ) : currentTour && !state.matchThisMonthDone && (
+          <div
+            className="hud-card"
+            style={{ background: '#fef08a', borderColor: '#d97706', cursor: 'pointer' }}
+            onClick={() => setOpenModal('match_select')}
+          >
+            <div style={{ fontWeight: 900, color: '#9a3412' }}>🏆 本月重大赛事</div>
+            <div style={{ fontSize: 11, fontWeight: 700 }}>{currentTour.title}</div>
+          </div>
+        )}
+
+        {(() => {
+          const curSched = getScheduledMatchForMonth(state, state.year, state.month);
+          const schedRival = curSched
+            ? RIVAL_SCHOOLS.find((r) => r.id === curSched.rivalId)
+            : null;
+          if (!curSched || curSched.status !== 'scheduled' || state.matchThisMonthDone || !schedRival) {
+            return null;
+          }
+          return (
+            <div
+              className="hud-card"
+              style={{ background: '#e0f2fe', borderColor: '#0284c7', cursor: 'pointer' }}
+              onClick={() => setOpenModal('schedule')}
+            >
+              <div style={{ fontWeight: 900, color: '#0369a1' }}>
+                📅 本月预约（{PERIOD_META[curSched.period].label}）
+              </div>
+              <div style={{ fontSize: 11, fontWeight: 700 }}>VS {schedRival.name}</div>
+            </div>
+          );
+        })()}
+      </div>
+
+      {/* RIGHT HUD: Blueprint / Build Cancel or Selected Facility Inspector */}
+      <div className="hud-right">
+        {(inter.buildDefId || inter.blueprintMode) && (
+          <div className="hud-card" style={{ background: '#eff6ff', borderColor: '#2563eb' }}>
+            <div style={{ fontWeight: 800, color: '#1d4ed8', marginBottom: 4 }}>
+              {inter.buildDefId
+                ? `正在建造：${FACILITY_MAP[inter.buildDefId]?.name}`
+                : inter.relocatingUid
+                  ? '点击空地放下建筑'
+                  : '📐 蓝图编辑模式（点建筑搬迁）'}
+            </div>
+            <button
+              className="btn btn-sm btn-accent"
+              style={{ width: '100%' }}
+              onClick={() =>
+                setInter({
+                  buildDefId: null,
+                  blueprintMode: false,
+                  relocatingUid: null,
+                  hoverGrid: null,
+                  selectedFacilityUid: null,
+                })
+              }
+            >
+              完成 / 退出编辑
+            </button>
+          </div>
+        )}
+
+        {selectedFac && !inter.blueprintMode && (
+          <div className="hud-card" style={{ width: 195 }}>
+            <div style={{ fontWeight: 900, marginBottom: 3 }}>
+              {FACILITY_MAP[selectedFac.defId]?.icon} {FACILITY_MAP[selectedFac.defId]?.name} Lv.
+              {selectedFac.level}
+            </div>
+            <div style={{ fontSize: 11, color: '#475569', marginBottom: 6 }}>
+              {FACILITY_MAP[selectedFac.defId]?.description}
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                className="btn btn-sm btn-green"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  const res = upgradeFacility(state, selectedFac.uid);
+                  if (res.ok) {
+                    audioEngine.playSfx('levelup');
+                    setState({ ...state });
+                    showToast('设施升级成功！');
+                  } else if (res.error) {
+                    showToast(res.error);
+                  }
+                }}
+              >
+                ⬆️ 升级
+              </button>
+              <button
+                className="btn btn-sm btn-light"
+                onClick={() => {
+                  const ref = demolishFacility(state, selectedFac.uid);
+                  setInter((c) => ({ ...c, selectedFacilityUid: null }));
+                  setState({ ...state });
+                  showToast(`已拆除，返还 ¥${ref}`);
+                }}
+              >
+                拆除
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* TOAST */}
+      {toast && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 64,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 100,
+            background: 'rgba(15, 23, 42, 0.92)',
+            color: '#fef08a',
+            padding: '7px 16px',
+            borderRadius: 999,
+            fontWeight: 800,
+            fontSize: 13,
+            border: '2px solid #facc15',
+          }}
+        >
+          {toast}
+        </div>
+      )}
+
+      {/* MOBILE/DESKTOP TOUCH ZOOM CONTROLS */}
+      <div className="campus-zoom-controls" aria-label="校园视野缩放">
+        <button className="btn btn-sm btn-light" onClick={() => adjustCampusZoom(0.18)} aria-label="放大视野">
+          ＋
+        </button>
+        <button className="btn btn-sm btn-light" onClick={() => adjustCampusZoom(-0.18)} aria-label="缩小视野">
+          －
+        </button>
+        <button className="btn btn-sm btn-light" onClick={recenterCampusCamera} aria-label="居中全景">
+          🎯 居中
+        </button>
+      </div>
+
+      {/* BOTTOM DUAL-THUMB ACTION BAR */}
+      <div className="hud-bottom">
+        <div className="thumb-group">
+          <button className="btn btn-primary" onClick={() => setOpenModal('build')}>
+            🏗️ 建造
+          </button>
+          <button
+            className={`btn ${inter.blueprintMode ? 'btn-gold' : 'btn-light'}`}
+            onClick={() =>
+              setInter((c) => ({
+                ...c,
+                blueprintMode: !c.blueprintMode,
+                buildDefId: null,
+                relocatingUid: null,
+                selectedFacilityUid: null,
+              }))
+            }
+          >
+            📐 蓝图
+          </button>
+          <button className="btn btn-light" onClick={() => setOpenModal('combo')}>
+            ✨ 相性({state.activeCombos.length})
+          </button>
+          <button className="btn btn-gold" onClick={() => setOpenModal('management')}>
+            💼 赞助/活动
+          </button>
+        </div>
+
+        <div className="ticker-box">{state.newsTicker[0] || '⚾ 青春全垒打：向全国冠军出发！'}</div>
+
+        <div className="thumb-group">
+          <button className="btn btn-pink" onClick={() => setOpenModal('manager')}>
+            💖 经理人
+          </button>
+          <button className="btn btn-green" onClick={() => setOpenModal('roster')}>
+            ⚾ 球队/特训
+          </button>
+          <button
+            className="btn btn-light"
+            style={{ position: 'relative' }}
+            onClick={() => setOpenModal('schedule')}
+          >
+            📅 日程
+            {(() => {
+              const s = getScheduledMatchForMonth(state, state.year, state.month);
+              return s && s.status === 'scheduled' && !state.matchThisMonthDone ? (
+                <span className="hud-schedule-dot" aria-label="本月有预约赛事" />
+              ) : null;
+            })()}
+          </button>
+          <button className="btn btn-accent" onClick={() => setOpenModal('match_select')}>
+            🏆 比赛
+          </button>
+        </div>
+      </div>
+
+      {/* MODALS */}
+      {openModal === 'build' && (
+        <BuildModal
+          state={state}
+          onSelectBuild={(defId) => {
+            setOpenModal(null);
+            setInter({
+              buildDefId: defId,
+              blueprintMode: false,
+              relocatingUid: null,
+              hoverGrid: { gx: 6, gy: 5 },
+              selectedFacilityUid: null,
+            });
+            showToast('点击校园空地即可放置建筑！');
+          }}
+          onExpandCampus={() => {
+            const res = expandCampus(state);
+            if (res.ok) {
+              audioEngine.playSfx('levelup');
+              setState({ ...state });
+              showToast('校园扩建成功！');
+            } else if (res.error) showToast(res.error);
+          }}
+          onClose={() => setOpenModal(null)}
+        />
+      )}
+
+      {openModal === 'combo' && <ComboModal state={state} onClose={() => setOpenModal(null)} />}
+
+      {openModal === 'roster' && (
+        <RosterModal
+          state={state}
+          initialViewMode={pendingMatchReturn ? 'lineup' : 'detail'}
+          returnMatchLabel={pendingMatchReturn?.roundName}
+          onReturnStartMatch={
+            pendingMatchReturn
+              ? () => {
+                  const ctx = pendingMatchReturn;
+                  setPendingMatchReturn(null);
+                  setOpenModal(null);
+                  activeMatchPeriodRef.current = ctx.period;
+                  const m = createMatchState(state, ctx.rival, ctx.tournament, ctx.roundName);
+                  setActiveMatch(m);
+                  setScreen('match');
+                }
+              : undefined
+          }
+          onTrain={(playerId, pt) => {
+            const res = trainPlayerWithPoints(state, playerId, pt);
+            if (res.ok) {
+              audioEngine.playSfx('levelup');
+              setState({ ...state });
+              showToast(`特训成功！${res.gainedText}`);
+            } else if (res.error) showToast(res.error);
+          }}
+          onChangePreset={(preset) => {
+            state.trainingPreset = preset;
+            setState({ ...state });
+            showToast('已切换全队训练方针！');
+          }}
+          onBuyEquip={(playerId, eqId) => {
+            const eq = EQUIPMENTS.find((e) => e.id === eqId);
+            const p = state.roster.find((pl) => pl.id === playerId);
+            if (!eq || !p) return;
+            const owned = state.inventoryEquipment.includes(eqId);
+            if (!owned) {
+              if (state.funds < eq.cost) return;
+              state.funds -= eq.cost;
+              state.inventoryEquipment.push(eqId);
+            }
+            if (!p.equipmentIds.includes(eqId)) {
+              p.equipmentIds.push(eqId);
+            }
+            audioEngine.playSfx('click');
+            setState({ ...state });
+            showToast(`已为 ${p.name} 装备【${eq.name}】！`);
+          }}
+          onLearnTrait={(playerId, traitId) => {
+            const tr = TRAITS.find((t) => t.id === traitId);
+            const p = state.roster.find((pl) => pl.id === playerId);
+            if (!tr || !p || state.points[tr.pointType] < tr.costPoints) return;
+            state.points[tr.pointType] -= tr.costPoints;
+            p.traits.push(tr.id);
+            audioEngine.playSfx('levelup');
+            setState({ ...state });
+            showToast(`${p.name} 学会了特技【${tr.name}】！`);
+          }}
+          onUpdateRoster={() => setState({ ...state })}
+          onNotify={showToast}
+          onOpenPointsGuide={(pt) => {
+            setPointsFocusType(pt ?? null);
+            setOpenModal('points');
+          }}
+          onClose={() => {
+            const ret = pendingMatchReturn;
+            setPendingMatchReturn(null);
+            if (ret?.source === 'koshien') {
+              setOpenModal('bracket');
+            } else if (ret?.source === 'scheduled' && ret.reminder) {
+              setOpenModal(null);
+              setScheduledReminder(ret.reminder);
+            } else {
+              setOpenModal(null);
+            }
+          }}
+        />
+      )}
+
+      {openModal === 'manager' && (
+        <ManagerModal
+          state={state}
+          onSetActive={(id) => {
+            state.activeManagerId = id;
+            setState({ ...state });
+            showToast(`已切换 ${MANAGER_MAP[id]?.name} 为当前随队经理！`);
+          }}
+          onGiveGift={(managerId, giftId) => {
+            const res = giveGiftToManager(state, managerId, giftId);
+            if (res.ok) {
+              audioEngine.playSfx('heart');
+              setState({ ...state });
+              showToast(`${MANAGER_MAP[managerId]?.name} 好感度 +${res.gain}！`);
+              if (res.leveledUpTo) {
+                setOpenModal(null);
+                pushManagerStoryIfNeeded(managerId, res.leveledUpTo);
+              }
+            } else if (res.error) showToast(res.error);
+          }}
+          onClose={() => setOpenModal(null)}
+        />
+      )}
+
+      {openModal === 'match_select' && (
+        <MatchSelectModal
+          state={state}
+          onUpdateRoster={() => setState({ ...state })}
+          onNotify={showToast}
+          onOpenBracket={() => setOpenModal('bracket')}
+          onStartMatch={(
+            rival: RivalSchoolDef,
+            tour: MatchTournamentType,
+            roundName: string,
+            period?: MonthPeriod
+          ) => {
+            setOpenModal(null);
+            activeMatchPeriodRef.current = period;
+            const m = createMatchState(state, rival, tour, roundName);
+            setActiveMatch(m);
+            setScreen('match');
+          }}
+          onClose={() => setOpenModal(null)}
+        />
+      )}
+
+      {openModal === 'bracket' && state.activeBracket && (
+        <KoshienBracketModal
+          state={state}
+          onOpenLineup={() => {
+            const cur = state.activeBracket
+              ? RIVAL_SCHOOLS.find(
+                  (r) =>
+                    r.id ===
+                    state.activeBracket?.nodes.find(
+                      (n) => n.round === state.activeBracket?.currentRound && n.isPlayerMatch
+                    )?.rivalId
+                )
+              : null;
+            if (cur && state.activeBracket) {
+              setPendingMatchReturn({
+                source: 'koshien',
+                rival: cur,
+                tournament: state.activeBracket.tournament,
+                roundName: `${state.activeBracket.title} · 第${state.activeBracket.currentRound}轮`,
+              });
+            }
+            setOpenModal('roster');
+          }}
+          onStartRound={(rival, tour, roundName) => {
+            setOpenModal(null);
+            activeMatchPeriodRef.current = undefined;
+            const m = createMatchState(state, rival, tour, roundName);
+            setActiveMatch(m);
+            setScreen('match');
+          }}
+          onClose={() => setOpenModal(null)}
+        />
+      )}
+
+      {openModal === 'management' && (
+        <ManagementModal
+          state={state}
+          onUpdateState={() => setState({ ...state })}
+          onNotify={showToast}
+          onClose={() => setOpenModal(null)}
+        />
+      )}
+
+      {openModal === 'points' && (
+        <PointsGuideModal
+          state={state}
+          focusType={pointsFocusType}
+          onClose={() => setOpenModal(null)}
+        />
+      )}
+
+      {openModal === 'schedule' && (
+        <ScheduleModal
+          state={state}
+          onUpdateState={() => setState({ ...state })}
+          onNotify={showToast}
+          onStartMatch={(
+            rival: RivalSchoolDef,
+            tour: MatchTournamentType,
+            roundName: string,
+            period?: MonthPeriod
+          ) => {
+            setOpenModal(null);
+            activeMatchPeriodRef.current = period;
+            const m = createMatchState(state, rival, tour, roundName);
+            setActiveMatch(m);
+            setScreen('match');
+          }}
+          onClose={() => setOpenModal(null)}
+        />
+      )}
+
+      {/* KAIROSOFT POST-MATCH 3-CHOOSE-1 RECRUIT MODAL */}
+      {pendingRecruit && !state.graduated && (
+        <PostMatchRecruitModal
+          state={state}
+          rival={pendingRecruit.rival}
+          candidates={pendingRecruit.candidates}
+          onRecruit={(candidate, replacePlayerId) => {
+            const res = recruitPlayerFromRival(state, candidate, replacePlayerId);
+            if (res.ok) {
+              audioEngine.playSfx('levelup');
+              setPendingRecruit(null);
+              setState({ ...state });
+              saveGameToSlot('auto', state);
+              showToast(`🌟 ${res.recruitedName} 正式加盟本校！`);
+            } else if (res.error) {
+              showToast(res.error);
+            }
+          }}
+          onSkip={() => setPendingRecruit(null)}
+        />
+      )}
+
+      {/* SCHEDULED MATCH DUE REMINDER */}
+      {scheduledReminder && !state.graduated && (() => {
+        const rival = RIVAL_SCHOOLS.find((r) => r.id === scheduledReminder.rivalId);
+        if (!rival) return null;
+        return (
+          <div className="modal-backdrop">
+            <div className="modal-panel" style={{ maxWidth: 520 }}>
+              <div
+                className="modal-header"
+                style={{ background: 'linear-gradient(90deg, #0f766e, #2563eb)' }}
+              >
+                <h2>📅 预约对战日到啦！</h2>
+              </div>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ fontSize: 15, fontWeight: 900, color: '#0f2942' }}>
+                  高{scheduledReminder.year}年 {scheduledReminder.month}月
+                  {PERIOD_META[scheduledReminder.period].label}（
+                  {PERIOD_META[scheduledReminder.period].dayLabel}）· 对阵 {rival.name}
+                </div>
+                <div className="item-card" style={{ background: '#eff6ff', fontSize: 12 }}>
+                  <div>
+                    对手风格：<b>{rival.style}</b> · 综合战力 <b>{rival.teamRating}</b> · 王牌球速{' '}
+                    <b>{rival.aceVelocity}km/h</b>
+                  </div>
+                  <div style={{ color: '#15803d', fontWeight: 700 }}>
+                    获胜奖金 ¥{rival.rewardFunds} · 声望 +{rival.rewardReputation}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  <button
+                    className="btn btn-sm btn-light"
+                    onClick={() => setScheduledReminder(null)}
+                  >
+                    🗓️ 稍后自行开赛
+                  </button>
+                  <button
+                    className="btn btn-sm btn-primary"
+                    onClick={() => {
+                      const rem = scheduledReminder;
+                      setScheduledReminder(null);
+                      setPendingMatchReturn({
+                        source: 'scheduled',
+                        rival,
+                        tournament: 'practice',
+                        roundName: `预约练习赛 · ${rival.name}`,
+                        period: rem.period,
+                        reminder: rem,
+                      });
+                      setOpenModal('roster');
+                    }}
+                  >
+                    ⚾ 先调整排兵布阵
+                  </button>
+                  <button
+                    className="btn btn-accent"
+                    onClick={() => {
+                      const remindPeriod = scheduledReminder.period;
+                      setScheduledReminder(null);
+                      activeMatchPeriodRef.current = remindPeriod;
+                      const m = createMatchState(
+                        state,
+                        rival,
+                        'practice',
+                        `预约练习赛 · ${rival.name}`
+                      );
+                      setActiveMatch(m);
+                      setScreen('match');
+                    }}
+                  >
+                    🔥 立即前往比赛！
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {openModal === 'settings' && (
+        <SettingsModal
+          settings={settings}
+          saveSlots={saveSlots}
+          onUpdateSettings={(s) => setSettings(s)}
+          onSaveSlot={(slotId) => {
+            saveGameToSlot(slotId, state);
+            setSaveSlots(listSaveSlots());
+            showToast('保存成功！');
+          }}
+          onReturnTitle={() => {
+            saveGameToSlot('auto', state);
+            setSaveSlots(listSaveSlots());
+            setOpenModal(null);
+            audioEngine.stopBgm();
+            setScreen('title');
+          }}
+          onClose={() => setOpenModal(null)}
+        />
+      )}
+
+      {/* END-OF-MONTH UNPLAYED MATCH GUARD */}
+      {monthEndGuard && !state.graduated && (
+        <div className="modal-backdrop">
+          <div className="modal-panel" style={{ maxWidth: 480 }}>
+            <div
+              className="modal-header"
+              style={{ background: 'linear-gradient(90deg, #b45309, #dc2626)' }}
+            >
+              <h2>⚠️ 本月仍有重要赛事未完成！</h2>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>
+                时间已自动暂停，以下赛事尚未出战：
+              </div>
+              <ul style={{ margin: 0, paddingLeft: 20, fontSize: 12.5, color: '#991b1b', fontWeight: 800 }}>
+                {monthEndGuard.map((item, idx) => (
+                  <li key={idx}>{item}</li>
+                ))}
+              </ul>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                <button
+                  className="btn btn-sm btn-light"
+                  onClick={() => {
+                    setMonthEndGuard(null);
+                    commitAdvanceMonth(state);
+                  }}
+                >
+                  ⏭ 确认跳过并进入下个月
+                </button>
+                <button
+                  className="btn btn-accent"
+                  onClick={() => {
+                    setMonthEndGuard(null);
+                    if (state.activeBracket && state.activeBracket.status === 'in_progress') {
+                      setOpenModal('bracket');
+                    } else {
+                      setOpenModal('match_select');
+                    }
+                  }}
+                >
+                  🔥 立即前往比赛！
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* EVENT QUEUE MODAL */}
+      {eventQueue.length > 0 && !state.graduated && (
+        <EventModal
+          event={eventQueue[0]}
+          onChoice={(actionId) => {
+            const { leveledUpManager } = applyRandomEventChoice(state, actionId);
+            setState({ ...state });
+            setEventQueue((q) => q.slice(1));
+            if (leveledUpManager) {
+              pushManagerStoryIfNeeded(leveledUpManager.id, leveledUpManager.level);
+            }
+          }}
+          onDismiss={() => setEventQueue((q) => q.slice(1))}
+        />
+      )}
+
+      {/* 3-YEAR GRADUATION CEREMONY MODAL */}
+      {state.graduated && gradReport && (
+        <GraduationModal
+          state={state}
+          report={gradReport}
+          onContinueFreePlay={() => {
+            state.graduated = false;
+            state.freePlayMode = true;
+            state.gameSpeed = 1;
+            setState({ ...state });
+            showToast('已进入无尽自由经营模式！');
+          }}
+          onNewGamePlus={() => {
+            const protag = state.roster.find((p) => p.isProtagonist);
+            const mgr = gradReport.endingManagerId
+              ? MANAGER_MAP[gradReport.endingManagerId]
+              : null;
+            const updatedNg = saveGraduationToNewGamePlus(
+              state,
+              {
+                id: `hof_${Date.now()}`,
+                schoolName: state.schoolName,
+                protagonistName: protag?.name || '主角',
+                isEasterEggSSR: Boolean(protag?.isEasterEggSSR),
+                finalRank: gradReport.finalRank,
+                score: gradReport.totalScore,
+                championships: state.championshipsCount,
+                endingManagerName: mgr ? mgr.name : null,
+                completedAt: new Date().toISOString(),
+              },
+              gradReport.endingManagerId,
+              mgr ? mgr.heirloomId : null
+            );
+            setNgPlus(updatedNg);
+            setState(null);
+            setScreen('create');
+          }}
+        />
+      )}
+
+      {/* Portrait Mode Warning for Mobile */}
+      <div className="portrait-hint">
+        <div style={{ fontSize: 40 }}>📱↻</div>
+        <h2>请将手机横屏游玩</h2>
+        <p>《青春全垒打：棒球学院物语》为安卓横屏专属体验</p>
+      </div>
+    </div>
+  );
+};
+
+export default App;

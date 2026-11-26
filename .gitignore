@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+
+# Web & Desktop build outputs
+dist/
+dist-win/
+*.local
+
+# Android build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/captures/
+android/.idea/
+*.apk
+*.aab
+
+# iOS build outputs
+ios/App/Pods/
+ios/build/
+ios/ipa_stage/
+ios/App/App/public/
+*.ipa
+*.xcarchive
+*.DS_Store
+
+# Logs & OS junk
+*.log
+npm-debug.log*
+Thumbs.db
+desktop.ini
