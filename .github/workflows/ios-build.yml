@@ -21,6 +21,7 @@ on:
       - 'index.html'
       - 'package.json'
       - 'capacitor.config.ts'
+      - 'tests/**'
       - '.github/workflows/ios-build.yml'
 
 jobs:

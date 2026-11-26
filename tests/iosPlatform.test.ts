@@ -112,7 +112,7 @@ describe('iOS platform configuration & assets', () => {
     const wfPath = await resolveProjectFile('.github', 'workflows', 'ios-build.yml');
     const wf = await fs.readFile(wfPath, 'utf8');
 
-    expect(wf).toContain('macos-14');
+    expect(wf).toContain('macos-latest');
     expect(wf).toContain('pod install');
     expect(wf).toContain('xcodebuild');
     expect(wf).toContain('Payload/App.app');
