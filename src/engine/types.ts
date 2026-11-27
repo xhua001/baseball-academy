@@ -460,6 +460,98 @@ export interface ConsumableDef {
   upgradeRarityTo?: 'SR' | 'SSR';
 }
 
+export type RivalCharacterId =
+  | 'r01_amagi'
+  | 'r02_shiratori'
+  | 'r03_kurosawa'
+  | 'r04_mikage';
+
+export interface RivalCharacterDef {
+  id: RivalCharacterId;
+  code: string;
+  name: string;
+  epithet: string;
+  schoolId: string;
+  schoolName: string;
+  positionLabel: string;
+  portraitUrl: string;
+  accentColor: string;
+  summary: string;
+  signatureQuote: string;
+  faceOffQuote: string;
+  clutchQuotes: string[];
+  winReaction: string;
+  lossReaction: string;
+}
+
+export type StoryMood = 'sakura' | 'summer' | 'sunset' | 'winter';
+
+export type StorySpeakerSide = 'left' | 'right' | 'center';
+
+export type StorySpeakerType =
+  | 'protagonist'
+  | 'manager_xiaoxia'
+  | 'manager_zhiqiu'
+  | 'manager_yuzhi'
+  | RivalCharacterId
+  | 'narrator';
+
+export interface StoryDialogueLine {
+  speaker: StorySpeakerType;
+  speakerName?: string;
+  side?: StorySpeakerSide;
+  text: string;
+}
+
+export interface StoryNodeReward {
+  funds?: number;
+  reputation?: number;
+  points?: Partial<Record<TrainingPointType, number>>;
+  consumables?: Record<string, number>;
+  teamExp?: number;
+  protagonistGrowthPoints?: number;
+  fatigueRecover?: number;
+  badgeTitle?: string;
+}
+
+export interface StoryNodeDef {
+  id: string;
+  act: 1 | 2 | 3;
+  order: number;
+  title: string;
+  subtitle: string;
+  mood: StoryMood;
+  triggerType: 'monthly' | 'match_post';
+  triggerYear: 1 | 2 | 3;
+  triggerMonth: number;
+  triggerSchoolIds?: string[];
+  featuredRivalIds?: RivalCharacterId[];
+  unlockRivalIds?: RivalCharacterId[];
+  lines: StoryDialogueLine[];
+  winLines?: StoryDialogueLine[];
+  lossLines?: StoryDialogueLine[];
+  reward: StoryNodeReward;
+  rewardSummary: string;
+}
+
+export type StoryOutcome = 'normal' | 'win' | 'loss' | 'archived';
+
+export interface RivalMatchRecord {
+  wins: number;
+  losses: number;
+  lastYear?: number;
+  lastMonth?: number;
+}
+
+export interface StoryProgressState {
+  completedNodeIds: string[];
+  nodeOutcomes: Record<string, StoryOutcome>;
+  unlockedRivalIds: RivalCharacterId[];
+  rivalRecords: Partial<Record<RivalCharacterId, RivalMatchRecord>>;
+  earnedBadges: string[];
+  hasUnreadStory: boolean;
+}
+
 export interface GameState {
   version: number;
   schoolName: string;
@@ -498,4 +590,5 @@ export interface GameState {
   activityCooldowns: Record<string, number>;
   championshipsCount: number;
   playthroughNumber: number;
+  storyState: StoryProgressState;
 }

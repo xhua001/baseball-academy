@@ -8,6 +8,8 @@ import { renderMatchDiamond } from '../renderer/matchCanvas';
 import { audioEngine } from '../engine/audioEngine';
 import { HomeRunOverlay } from './HomeRunOverlay';
 import { FastballOverlay } from './FastballOverlay';
+import { RivalFaceOffOverlay } from './RivalFaceOffOverlay';
+import { getRivalForSchool } from '../engine/storyEngine';
 
 interface Props {
   gameState: GameState;
@@ -41,6 +43,8 @@ export const MatchView: React.FC<Props> = ({
   const [showLogInClutch, setShowLogInClutch] = useState(false);
   const [hrOverlay, setHrOverlay] = useState<HrAnimPayload | null>(null);
   const [fastballOverlay, setFastballOverlay] = useState<FastballAnimPayload | null>(null);
+  const rivalChar = getRivalForSchool(initialMatch.rival.id);
+  const [showRivalFaceOff, setShowRivalFaceOff] = useState<boolean>(Boolean(rivalChar));
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const matchRef = useRef<MatchState>(match);
   const lastAnimTsRef = useRef<number>(0);
@@ -112,9 +116,17 @@ export const MatchView: React.FC<Props> = ({
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  // Auto-step timer (pauses cleanly while full-screen HR or Fastball animation is playing)
+  // Auto-step timer (pauses cleanly while full-screen HR, Fastball, or Rival Face-Off animation is playing)
   useEffect(() => {
-    if (match.finished || match.pausedForClutch || hrOverlay || fastballOverlay) return;
+    if (
+      match.finished ||
+      match.pausedForClutch ||
+      hrOverlay ||
+      fastballOverlay ||
+      showRivalFaceOff
+    ) {
+      return;
+    }
     const delay = match.speed === 4 ? 220 : match.speed === 2 ? 480 : 900;
     const timer = window.setTimeout(() => {
       const next = stepMatchPlateAppearance({ ...matchRef.current }, gameState);
@@ -125,7 +137,7 @@ export const MatchView: React.FC<Props> = ({
       triggerHrIfNeeded(next);
     }, delay);
     return () => clearTimeout(timer);
-  }, [match, gameState, hrOverlay, fastballOverlay]);
+  }, [match, gameState, hrOverlay, fastballOverlay, showRivalFaceOff]);
 
   const handleChooseTactic = (tactic: MatchTactic) => {
     audioEngine.playSfx('click');
@@ -320,6 +332,32 @@ export const MatchView: React.FC<Props> = ({
                 </div>
 
                 <div className="clutch-situation">{clutch.situationText}</div>
+                {rivalChar && (
+                  <div
+                    className="rival-clutch-bubble"
+                    style={{ borderLeftColor: rivalChar.accentColor }}
+                  >
+                    <img
+                      src={
+                        rivalChar.portraitUrl.startsWith('./')
+                          ? `${import.meta.env.BASE_URL}${rivalChar.portraitUrl.slice(2)}`
+                          : rivalChar.portraitUrl
+                      }
+                      alt={rivalChar.name}
+                      className="rival-clutch-avatar"
+                      draggable={false}
+                    />
+                    <div className="rival-clutch-text">
+                      <strong>{rivalChar.name}</strong>：「
+                      {
+                        rivalChar.clutchQuotes[
+                          (match.inning + match.outs) % rivalChar.clutchQuotes.length
+                        ]
+                      }
+                      」
+                    </div>
+                  </div>
+                )}
                 <div className="clutch-hint">💡 {clutch.beginnerHint}</div>
 
                 <div className="clutch-tactic-grid">
@@ -454,6 +492,16 @@ export const MatchView: React.FC<Props> = ({
           )}
         </div>
       </div>
+
+      {/* Pre-Match Lifelong Rival Face-Off Overlay */}
+      {showRivalFaceOff && rivalChar && (
+        <RivalFaceOffOverlay
+          protagonist={gameState.roster.find((p) => p.isProtagonist)}
+          schoolName={gameState.schoolName}
+          rival={rivalChar}
+          onDone={() => setShowRivalFaceOff(false)}
+        />
+      )}
 
       {/* Full-Screen Player Home Run Animation */}
       {hrOverlay && hrOverlay.isPlayerHit && (

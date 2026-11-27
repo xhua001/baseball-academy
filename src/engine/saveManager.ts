@@ -5,6 +5,7 @@ import {
   NewGamePlusData,
 } from './types';
 import { assignRosterArtwork } from './portraitAssignment';
+import { migrateStoryState } from './storyEngine';
 
 const SAVE_KEY_PREFIX = 'baseball_academy_save_v1_';
 const NG_PLUS_KEY = 'baseball_academy_ngplus_v1';
@@ -73,6 +74,7 @@ export function loadGameFromSlot(slotId: SaveSlotId): GameState | null {
       if (typeof p.exp !== 'number' || p.exp < 0) p.exp = 0;
       if (typeof p.growthPoints !== 'number' || p.growthPoints < 0) p.growthPoints = 0;
     }
+    state.storyState = migrateStoryState(state);
     const mixedRoster = state.roster.some((player) => player.gender !== 'male');
     assignRosterArtwork(state.roster);
     if (mixedRoster) {

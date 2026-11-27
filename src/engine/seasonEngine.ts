@@ -39,6 +39,7 @@ import {
 } from './managementEngine';
 import { addConsumableToInventory, grantPlayerExp } from './progressionEngine';
 import { assignRosterArtwork } from './portraitAssignment';
+import { createInitialStoryState } from './storyEngine';
 import { RIVAL_MAP, RIVAL_SCHOOLS } from '../data/rivals';
 import { RANDOM_EVENTS } from '../data/events';
 import { MANAGER_MAP } from '../data/managers';
@@ -120,6 +121,7 @@ export function createNewGameState(
     activityCooldowns: {},
     championshipsCount: 0,
     playthroughNumber: (ngPlus?.playthroughCount ?? 0) + 1,
+    storyState: createInitialStoryState(),
   };
 
   recomputeCombos(state);

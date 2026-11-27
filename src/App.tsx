@@ -11,6 +11,8 @@ import {
   ProtagonistConfig,
   RivalSchoolDef,
   ScheduledMatch,
+  StoryDialogueLine,
+  StoryNodeDef,
   TrainingPointType,
 } from './engine/types';
 import {
@@ -31,6 +33,11 @@ import {
 import {
   getPendingMatchesForCurrentMonth,
 } from './engine/managementEngine';
+import {
+  completeStoryNode,
+  getDueMonthlyStoryNode,
+  recordRivalMatchResult,
+} from './engine/storyEngine';
 import {
   demolishFacility,
   placeFacilityOnCampus,
@@ -72,6 +79,8 @@ import { ScheduleModal } from './components/ScheduleModal';
 import { KoshienBracketModal } from './components/KoshienBracketModal';
 import { PostMatchRecruitModal } from './components/PostMatchRecruitModal';
 import { ManagementModal } from './components/ManagementModal';
+import { StoryDialogModal } from './components/StoryDialogModal';
+import { StoryLogModal } from './components/StoryLogModal';
 import {
   BuildModal,
   ComboModal,
@@ -113,7 +122,15 @@ export const App: React.FC = () => {
     | 'schedule'
     | 'bracket'
     | 'management'
+    | 'story_log'
   >(null);
+  const [activeStoryModal, setActiveStoryModal] = useState<{
+    node: StoryNodeDef;
+    isReplay?: boolean;
+    extraLines?: StoryDialogueLine[];
+  } | null>(null);
+  const activeStoryModalRef = useRef(activeStoryModal);
+  activeStoryModalRef.current = activeStoryModal;
   const [pointsFocusType, setPointsFocusType] = useState<TrainingPointType | null>(null);
   const [scheduledReminder, setScheduledReminder] = useState<ScheduledMatch | null>(null);
   const [monthEndGuard, setMonthEndGuard] = useState<string[] | null>(null);
@@ -182,6 +199,36 @@ export const App: React.FC = () => {
     saveSettings(settings);
   }, [settings]);
 
+  // Trigger due main storyline chapter when on campus with no other modals blocking
+  useEffect(() => {
+    if (
+      screen !== 'campus' ||
+      !state ||
+      state.graduated ||
+      openModal !== null ||
+      activeStoryModal !== null ||
+      eventQueue.length > 0 ||
+      scheduledReminder !== null ||
+      monthEndGuard !== null ||
+      pendingRecruit !== null
+    ) {
+      return;
+    }
+    const dueNode = getDueMonthlyStoryNode(state);
+    if (dueNode) {
+      setActiveStoryModal({ node: dueNode, isReplay: false });
+    }
+  }, [
+    screen,
+    state,
+    openModal,
+    activeStoryModal,
+    eventQueue.length,
+    scheduledReminder,
+    monthEndGuard,
+    pendingRecruit,
+  ]);
+
   // Auto-pause & silent auto-save when Android app goes to background!
   useEffect(() => {
     const onVis = () => {
@@ -224,6 +271,7 @@ export const App: React.FC = () => {
         scheduledReminderRef.current !== null ||
         monthEndGuardRef.current !== null ||
         pendingRecruitRef.current !== null ||
+        activeStoryModalRef.current !== null ||
         interRef.current.blueprintMode ||
         interRef.current.buildDefId !== null ||
         interRef.current.selectedFacilityUid !== null;
@@ -587,6 +635,20 @@ export const App: React.FC = () => {
           activeMatchPeriodRef.current = undefined;
           const reward = applyMatchRewards(state, finalMatch, playedPeriod);
           markScheduledMatchStatus(state, state.year, state.month, 'completed', playedPeriod);
+          const rivalOutcome = recordRivalMatchResult(
+            state,
+            finalMatch.rival.id,
+            finalMatch.playerWon
+          );
+          if (rivalOutcome.rival) {
+            state.storyState = rivalOutcome.state.storyState;
+            if (rivalOutcome.reactionLine) {
+              state.newsTicker = [
+                `🔥 ${rivalOutcome.rival.name}：「${rivalOutcome.reactionLine}」`,
+                ...state.newsTicker,
+              ].slice(0, 12);
+            }
+          }
 
           let toastMsg = `${finalMatch.playerWon ? '🏆 胜利' : '💪 完赛'}！资金 +¥${reward.fundsGain}，声望 +${reward.reputationGain}`;
 
@@ -956,6 +1018,22 @@ export const App: React.FC = () => {
           <button className="btn btn-gold" onClick={() => setOpenModal('management')}>
             💼 赞助/活动
           </button>
+          <button
+            className="btn btn-light"
+            style={{ position: 'relative' }}
+            onClick={() => {
+              if (state.storyState?.hasUnreadStory) {
+                state.storyState = { ...state.storyState, hasUnreadStory: false };
+                setState({ ...state });
+              }
+              setOpenModal('story_log');
+            }}
+          >
+            📖 故事
+            {state.storyState?.hasUnreadStory && (
+              <span className="hud-schedule-dot" aria-label="有新主线或宿敌记录" />
+            )}
+          </button>
         </div>
 
         <div className="ticker-box">{state.newsTicker[0] || '⚾ 青春全垒打：向全国冠军出发！'}</div>
@@ -1014,6 +1092,43 @@ export const App: React.FC = () => {
       )}
 
       {openModal === 'combo' && <ComboModal state={state} onClose={() => setOpenModal(null)} />}
+
+      {openModal === 'story_log' && (
+        <StoryLogModal
+          state={state}
+          onReplayNode={(node) => {
+            setOpenModal(null);
+            setActiveStoryModal({ node, isReplay: true });
+          }}
+          onClose={() => setOpenModal(null)}
+        />
+      )}
+
+      {activeStoryModal && !state.graduated && (
+        <StoryDialogModal
+          state={state}
+          node={activeStoryModal.node}
+          isReplay={activeStoryModal.isReplay}
+          extraLines={activeStoryModal.extraLines}
+          onFinish={() => {
+            if (!activeStoryModal.isReplay) {
+              const { state: nextSt, appliedRewardText } = completeStoryNode(
+                state,
+                activeStoryModal.node.id,
+                'normal'
+              );
+              setState(nextSt);
+              saveGameToSlot('auto', nextSt);
+              setSaveSlots(listSaveSlots());
+              if (appliedRewardText) {
+                audioEngine.playSfx('levelup');
+                showToast(`📖 主线达成！${appliedRewardText}`);
+              }
+            }
+            setActiveStoryModal(null);
+          }}
+        />
+      )}
 
       {openModal === 'roster' && (
         <RosterModal
