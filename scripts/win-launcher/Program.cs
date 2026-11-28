@@ -15,14 +15,20 @@ namespace BaseballAcademyLauncher
     internal static class Program
     {
         private const int BasePort = 41789;
+        private const int MaxPortOffsets = 20;
+        private const double HeartbeatTimeoutSeconds = 60.0;
+        private const double ClientCloseGraceSeconds = 3.0;
         private const string AppTitle = "\u9752\u6625\u5168\u5792\u6253\uff1a\u68d2\u7403\u5b66\u9662\u7269\u8bed";
         private const string ResourceName = "dist.zip";
         private static readonly Dictionary<string, byte[]> Assets = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        private static readonly object _logLock = new object();
+        private static readonly object _clientsLock = new object();
+        private static readonly Dictionary<string, DateTime> _activeClients = new Dictionary<string, DateTime>(StringComparer.Ordinal);
         private static HttpListener _listener;
         private static volatile bool _running = true;
         private static long _lastHeartbeatTicks = 0;
+        private static long _lastByeTicks = 0;
         private static volatile bool _clientConnected = false;
-        private static volatile bool _clientClosed = false;
         private static string _logPath;
 
         [STAThread]
@@ -141,14 +147,17 @@ namespace BaseballAcademyLauncher
             try
             {
                 string line = string.Format("[{0:yyyy-MM-dd HH:mm:ss}] {1}{2}", DateTime.Now, msg, Environment.NewLine);
-                File.AppendAllText(_logPath, line, Encoding.UTF8);
+                lock (_logLock)
+                {
+                    File.AppendAllText(_logPath, line, Encoding.UTF8);
+                }
             }
             catch { }
         }
 
         private static string FindRunningServerUrl()
         {
-            for (int offset = 0; offset < 10; offset++)
+            for (int offset = 0; offset < MaxPortOffsets; offset++)
             {
                 string url = string.Format("http://127.0.0.1:{0}/", BasePort + offset);
                 try
@@ -208,9 +217,10 @@ namespace BaseballAcademyLauncher
             string html = Encoding.UTF8.GetString(Assets["index.html"]);
             string heartbeatScript =
                 "<script>(function(){" +
-                "function ping(){fetch('/__ping',{cache:'no-store'}).catch(function(){});}" +
+                "var cid=Math.random().toString(36).slice(2)+Date.now().toString(36);" +
+                "function ping(){fetch('/__ping?cid='+encodeURIComponent(cid),{cache:'no-store'}).catch(function(){});}" +
                 "ping();setInterval(ping,2000);" +
-                "window.addEventListener('pagehide',function(){if(navigator.sendBeacon){navigator.sendBeacon('/__bye');}});" +
+                "window.addEventListener('pagehide',function(){if(navigator.sendBeacon){navigator.sendBeacon('/__bye?cid='+encodeURIComponent(cid));}});" +
                 "})();</script></body>";
             int bodyIdx = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
             if (bodyIdx >= 0)
@@ -227,7 +237,7 @@ namespace BaseballAcademyLauncher
         private static int StartHttpServer()
         {
             Exception lastError = null;
-            for (int offset = 0; offset < 20; offset++)
+            for (int offset = 0; offset < MaxPortOffsets; offset++)
             {
                 int port = BasePort + offset;
                 HttpListener candidate = new HttpListener();
@@ -253,6 +263,7 @@ namespace BaseballAcademyLauncher
 
         private static void WaitForServerReady(string url)
         {
+            Exception lastError = null;
             for (int i = 0; i < 20; i++)
             {
                 try
@@ -267,11 +278,13 @@ namespace BaseballAcademyLauncher
                         }
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
+                    lastError = ex;
                     Thread.Sleep(50);
                 }
             }
+            throw new InvalidOperationException("Local game server failed health check at " + url, lastError);
         }
 
         private static void StopHttpServer()
@@ -324,17 +337,67 @@ namespace BaseballAcademyLauncher
 
                 if (string.Equals(rawPath, "/__ping", StringComparison.OrdinalIgnoreCase))
                 {
+                    string cid = context.Request.QueryString["cid"];
+                    if (string.IsNullOrEmpty(cid))
+                    {
+                        cid = "default";
+                    }
+                    DateTime nowUtc = DateTime.UtcNow;
+                    lock (_clientsLock)
+                    {
+                        _activeClients[cid] = nowUtc;
+                    }
                     _clientConnected = true;
-                    _clientClosed = false;
-                    Interlocked.Exchange(ref _lastHeartbeatTicks, DateTime.UtcNow.Ticks);
+                    Interlocked.Exchange(ref _lastHeartbeatTicks, nowUtc.Ticks);
                     WriteText(context, 200, "ok");
                     return;
                 }
 
                 if (string.Equals(rawPath, "/__bye", StringComparison.OrdinalIgnoreCase))
                 {
-                    _clientClosed = true;
+                    string cid = context.Request.QueryString["cid"];
+                    lock (_clientsLock)
+                    {
+                        if (!string.IsNullOrEmpty(cid))
+                        {
+                            _activeClients.Remove(cid);
+                        }
+                        else
+                        {
+                            _activeClients.Remove("default");
+                        }
+                    }
+                    Interlocked.Exchange(ref _lastByeTicks, DateTime.UtcNow.Ticks);
                     WriteText(context, 200, "bye");
+                    return;
+                }
+
+                if (string.Equals(rawPath, "/favicon.ico", StringComparison.OrdinalIgnoreCase))
+                {
+                    byte[] iconPayload;
+                    if (Assets.TryGetValue("favicon.ico", out iconPayload))
+                    {
+                        context.Response.StatusCode = 200;
+                        context.Response.ContentType = "image/x-icon";
+                        context.Response.Headers["Cache-Control"] = "public, max-age=3600";
+                        context.Response.ContentLength64 = iconPayload.Length;
+                        context.Response.OutputStream.Write(iconPayload, 0, iconPayload.Length);
+                        context.Response.Close();
+                        return;
+                    }
+                    if (Assets.TryGetValue("apple-touch-icon.png", out iconPayload))
+                    {
+                        context.Response.StatusCode = 200;
+                        context.Response.ContentType = "image/png";
+                        context.Response.Headers["Cache-Control"] = "public, max-age=3600";
+                        context.Response.ContentLength64 = iconPayload.Length;
+                        context.Response.OutputStream.Write(iconPayload, 0, iconPayload.Length);
+                        context.Response.Close();
+                        return;
+                    }
+                    context.Response.StatusCode = 204;
+                    context.Response.ContentLength64 = 0;
+                    context.Response.Close();
                     return;
                 }
 
@@ -362,7 +425,6 @@ namespace BaseballAcademyLauncher
                 if (string.Equals(key, "index.html", StringComparison.OrdinalIgnoreCase))
                 {
                     _clientConnected = true;
-                    _clientClosed = false;
                     Interlocked.Exchange(ref _lastHeartbeatTicks, DateTime.UtcNow.Ticks);
                 }
 
@@ -498,6 +560,37 @@ namespace BaseballAcademyLauncher
             }
         }
 
+        private static int PruneAndCountActiveClients(DateTime nowUtc)
+        {
+            lock (_clientsLock)
+            {
+                if (_activeClients.Count == 0)
+                {
+                    return 0;
+                }
+                List<string> expired = null;
+                foreach (KeyValuePair<string, DateTime> kv in _activeClients)
+                {
+                    if ((nowUtc - kv.Value).TotalSeconds > HeartbeatTimeoutSeconds)
+                    {
+                        if (expired == null)
+                        {
+                            expired = new List<string>();
+                        }
+                        expired.Add(kv.Key);
+                    }
+                }
+                if (expired != null)
+                {
+                    for (int i = 0; i < expired.Count; i++)
+                    {
+                        _activeClients.Remove(expired[i]);
+                    }
+                }
+                return _activeClients.Count;
+            }
+        }
+
         private static void RunStandaloneBrowserWindow(string browserPath, string url)
         {
             ProcessStartInfo psi = new ProcessStartInfo();
@@ -514,31 +607,30 @@ namespace BaseballAcademyLauncher
                 {
                     Thread.Sleep(500);
 
+                    DateTime nowUtc = DateTime.UtcNow;
                     bool procExited = (proc == null || proc.HasExited);
-                    double sinceLaunchSec = (DateTime.UtcNow - launchedAt).TotalSeconds;
+                    double sinceLaunchSec = (nowUtc - launchedAt).TotalSeconds;
                     long lastTicks = Interlocked.Read(ref _lastHeartbeatTicks);
                     double sinceHeartbeatSec = lastTicks > 0
-                        ? (DateTime.UtcNow - new DateTime(lastTicks, DateTimeKind.Utc)).TotalSeconds
+                        ? (nowUtc - new DateTime(lastTicks, DateTimeKind.Utc)).TotalSeconds
                         : double.MaxValue;
+                    long lastByeTicks = Interlocked.Read(ref _lastByeTicks);
+                    double sinceByeSec = lastByeTicks > 0
+                        ? (nowUtc - new DateTime(lastByeTicks, DateTimeKind.Utc)).TotalSeconds
+                        : double.MaxValue;
+                    int activeClientCount = PruneAndCountActiveClients(nowUtc);
 
-                    // If client explicitly closed the window and didn't reload within 2.5s -> exit cleanly
-                    if (_clientConnected && _clientClosed && sinceHeartbeatSec > 2.5)
+                    // If all known tabs explicitly closed (/__bye) and no reload/ping arrived within grace window -> exit cleanly
+                    if (_clientConnected && activeClientCount == 0 && lastByeTicks > 0 && sinceByeSec > ClientCloseGraceSeconds && sinceHeartbeatSec > ClientCloseGraceSeconds)
                     {
-                        Log("Client closed window. Exiting.");
+                        Log("All client windows closed. Exiting.");
                         break;
                     }
 
-                    // If client connected previously but heartbeat timed out (> 8s) and launcher process exited -> exit cleanly
-                    if (_clientConnected && sinceHeartbeatSec > 8.0 && procExited)
+                    // Only exit on timeout when launcher process exited AND no active client remains (generous 60s timeout for throttled/minimized tabs)
+                    if (_clientConnected && procExited && activeClientCount == 0 && sinceHeartbeatSec > HeartbeatTimeoutSeconds)
                     {
-                        Log("Heartbeat lost and browser process exited. Exiting.");
-                        break;
-                    }
-
-                    // If browser process exited cleanly after staying alive at least 5s and no active heartbeat -> exit
-                    if (procExited && sinceLaunchSec > 5.0 && sinceHeartbeatSec > 4.0)
-                    {
-                        Log("Browser process exited. Exiting.");
+                        Log("Heartbeat timed out and browser process exited. Exiting.");
                         break;
                     }
 

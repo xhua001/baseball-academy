@@ -85,17 +85,18 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
             build
+          APP_VERSION=$(node -p "require('./package.json').version")
           mkdir -p ios/ipa_stage/Payload
           cp -R ios/build/Build/Products/Release-iphoneos/App.app ios/ipa_stage/Payload/App.app
           cd ios/ipa_stage
-          zip -qry ../../baseball-academy-v1.8.0-unsigned.ipa Payload
+          zip -qry "../../baseball-academy-v${APP_VERSION}-unsigned.ipa" Payload
 
       - name: Upload Unsigned IPA Artifact
         if: steps.signing_mode.outputs.mode == 'unsigned'
         uses: actions/upload-artifact@v4
         with:
           name: baseball-academy-ios-unsigned-ipa
-          path: baseball-academy-v1.8.0-unsigned.ipa
+          path: baseball-academy-v*-unsigned.ipa
           retention-days: 30
 
       - name: Build & Export Signed IPA (Apple Developer)

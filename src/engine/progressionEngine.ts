@@ -214,9 +214,18 @@ export function useConsumableOnPlayer(
       player.traits.push(def.grantTraitId);
       parts.push(`习得特技【${trDef?.name ?? def.grantTraitId}】`);
     } else {
+      let extraStatNote = '';
+      if (def.statBoost) {
+        const primaryKey = Object.keys(def.statBoost)[0] as keyof PlayerStats | undefined;
+        if (primaryKey) {
+          const cap = primaryKey === 'velocity' ? velCap : primaryKey === 'study' ? 100 : statCap;
+          player.stats[primaryKey] = Math.min(cap, player.stats[primaryKey] + 1);
+          extraStatNote = '额外主属性 +1、';
+        }
+      }
       const expRes = grantPlayerExp(player, 50);
       parts.push(
-        `已掌握【${trDef?.name ?? def.grantTraitId}】，转化为 +50 EXP${expRes.levelsGained > 0 ? `（升 ${expRes.levelsGained} 级！）` : ''}`
+        `已掌握【${trDef?.name ?? def.grantTraitId}】，转化为${extraStatNote}+50 EXP${expRes.levelsGained > 0 ? `（升 ${expRes.levelsGained} 级！）` : ''}`
       );
     }
   }

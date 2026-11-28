@@ -1,16 +1,32 @@
-import { describe, expect, it } from 'vitest';
-import { createNewGameState } from '../src/engine/seasonEngine';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  MAX_ROSTER_SIZE,
+  advanceKoshienBracket,
+  advanceOneMonth,
+  createKoshienBracket,
+  createNewGameState,
+  getCurrentKoshienRival,
+  getTournamentForMonth,
+  markScheduledMatchStatus,
+  schedulePracticeMatch,
+  trainPlayerWithPoints,
+} from '../src/engine/seasonEngine';
 import {
   completeStoryNode,
   getAcademicMonthIndex,
   getDueMonthlyStoryNode,
   getRivalForSchool,
   getStoryProgressSummary,
+  getStoryReplayExtraLines,
   migrateStoryState,
   recordRivalMatchResult,
 } from '../src/engine/storyEngine';
-import { RIVAL_CHARACTERS, STORY_NODES } from '../src/data/storyline';
+import { createMatchState, stepMatchPlateAppearance } from '../src/engine/matchEngine';
+import { isSponsorUnlocked, runClubActivity } from '../src/engine/managementEngine';
+import { addConsumableToInventory, useConsumableOnPlayer } from '../src/engine/progressionEngine';
+import { RIVAL_CHARACTERS, STORY_NODES, STORY_NODE_MAP } from '../src/data/storyline';
 import { RIVAL_MAP } from '../src/data/rivals';
+import { SPONSOR_MAP } from '../src/data/sponsors';
 import { GameState } from '../src/engine/types';
 
 function makeTestState(): GameState {
@@ -118,5 +134,142 @@ describe('v1.8 Main Storyline & Lifelong Rivals', () => {
     expect(summary.completedCount).toBe(7);
     expect(summary.totalCount).toBe(12);
     expect(summary.nextNode?.id).toBe('m08_autumn_captain');
+  });
+
+  it('makes R03 (summer_dragon) and spring_kurogane reachable in Koshien semifinals and aligns ace names', () => {
+    expect(RIVAL_MAP['summer_dragon'].aceName).toBe('黑泽 焰');
+    expect(RIVAL_MAP['summer_emperor'].aceName).toBe('天城 凛');
+
+    const st = makeTestState();
+    st.activeBracket = createKoshienBracket(st, 'summer');
+    expect(getCurrentKoshienRival(st.activeBracket)?.rival.id).toBe('summer_sun');
+    advanceKoshienBracket(st, true, 5, 1);
+    expect(getCurrentKoshienRival(st.activeBracket)?.rival.id).toBe('summer_dragon');
+    advanceKoshienBracket(st, true, 6, 4);
+    expect(getCurrentKoshienRival(st.activeBracket)?.rival.id).toBe('summer_emperor');
+
+    const spState = makeTestState();
+    spState.activeBracket = createKoshienBracket(spState, 'spring');
+    advanceKoshienBracket(spState, true, 4, 2);
+    expect(getCurrentKoshienRival(spState.activeBracket)?.rival.id).toBe('spring_kurogane');
+  });
+
+  it('preserves awakened/non-easter-egg SSR stat caps across monthly growth, training, and beach camp', () => {
+    const st = makeTestState();
+    const ssr = st.roster[0];
+    ssr.rarity = 'SSR';
+    ssr.isEasterEggSSR = false;
+    ssr.stats.power = 104;
+    ssr.stats.contact = 104;
+    ssr.stats.control = 104;
+    ssr.stats.stamina = 104;
+    ssr.stats.velocity = 162;
+
+    st.trainingPreset = 'pitching';
+    advanceOneMonth(st);
+    expect(ssr.stats.velocity).toBe(163);
+    expect(ssr.stats.control).toBe(106);
+
+    st.points.batting = 50;
+    trainPlayerWithPoints(st, ssr.id, 'batting');
+    expect(ssr.stats.power).toBe(108);
+    expect(ssr.stats.contact).toBe(108);
+
+    st.funds = 1000;
+    const campRes = runClubActivity(st, 'act_beach_camp');
+    expect(campRes.ok).toBe(true);
+    expect(ssr.stats.power).toBe(110);
+    expect(ssr.stats.stamina).toBe(106);
+  });
+
+  it('advances only forced runners on intentional_walk and removes lead runner on caught steal', () => {
+    const st = makeTestState();
+    const match = createMatchState(st, RIVAL_MAP['river_side'], 'practice', '测试赛');
+
+    // Intentional walk with runner on 2nd only -> 1st & 2nd, 0 runs
+    match.isTop = true;
+    match.bases = [false, true, false];
+    match.rivalScore = 0;
+    stepMatchPlateAppearance(match, st, 'intentional_walk', true);
+    expect(match.bases).toEqual([true, true, false]);
+    expect(match.rivalScore).toBe(0);
+
+    // Intentional walk with runner on 3rd only -> 1st & 3rd, 0 runs
+    match.bases = [false, false, true];
+    stepMatchPlateAppearance(match, st, 'intentional_walk', true);
+    expect(match.bases).toEqual([true, false, true]);
+    expect(match.rivalScore).toBe(0);
+
+    // Intentional walk with bases loaded -> bases loaded, 1 run
+    match.bases = [true, true, true];
+    stepMatchPlateAppearance(match, st, 'intentional_walk', true);
+    expect(match.bases).toEqual([true, true, true]);
+    expect(match.rivalScore).toBe(1);
+
+    // Caught stealing from 2nd removes 2nd-base runner (keeping 1st if occupied)
+    const randSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    try {
+      match.isTop = false;
+      match.outs = 0;
+      match.bases = [true, true, false];
+      stepMatchPlateAppearance(match, st, 'steal', true);
+      expect(match.outs).toBe(1);
+      expect(match.bases).toEqual([true, false, false]);
+    } finally {
+      randSpy.mockRestore();
+    }
+  });
+
+  it('reaches nd_crimson in Year 1 October, enforces MAX_ROSTER_SIZE 24, and unlocks sp_kanto_tv persistently', () => {
+    const tourY1Oct = getTournamentForMonth(10, 1);
+    expect(tourY1Oct?.rival.id).toBe('nd_crimson');
+
+    const st = makeTestState();
+    // Fill roster to 23 so April intake can add at most 1 rookie
+    while (st.roster.length < MAX_ROSTER_SIZE - 1) {
+      st.roster.push({ ...st.roster[1], id: `filler_${st.roster.length}`, isProtagonist: false, isStartingPitcher: false });
+    }
+    st.month = 3;
+    st.year = 1;
+    advanceOneMonth(st);
+    expect(st.roster.length).toBe(MAX_ROSTER_SIZE);
+
+    // sp_kanto_tv stays unlocked after Koshien advance even when activeBracket clears
+    const spState = makeTestState();
+    spState.reputation = 20;
+    expect(isSponsorUnlocked(spState, SPONSOR_MAP['sp_kanto_tv'])).toBe(false);
+    spState.activeBracket = createKoshienBracket(spState, 'spring');
+    advanceKoshienBracket(spState, true, 5, 2);
+    expect(spState.hasAdvancedKoshien).toBe(true);
+    spState.activeBracket = null;
+    expect(isSponsorUnlocked(spState, SPONSOR_MAP['sp_kanto_tv'])).toBe(true);
+  });
+
+  it('returns epilogue lines from recordRivalMatchResult, supports replay extra lines, guards unscheduled match marking, and grants duplicate skill drink +1 stat', () => {
+    const st = makeTestState();
+    // Year 1 April (before Sep) vs west_academy still records m03_data_wall outcome & epilogue
+    const res = recordRivalMatchResult(st, 'west_academy', true);
+    expect(res.epilogueNode?.id).toBe('m03_data_wall');
+    expect(res.epilogueLines.length).toBeGreaterThan(0);
+    expect(res.state.storyState.nodeOutcomes['m03_data_wall']).toBe('win');
+    expect(getStoryReplayExtraLines(res.state, STORY_NODE_MAP['m03_data_wall'])).toEqual(
+      STORY_NODE_MAP['m03_data_wall'].winLines
+    );
+
+    // markScheduledMatchStatus does not touch scheduled match when period is omitted
+    schedulePracticeMatch(st, 1, 4, 'mid', 'river_side');
+    markScheduledMatchStatus(st, 1, 4, 'completed');
+    expect(st.scheduledMatches[0].status).toBe('scheduled');
+    markScheduledMatchStatus(st, 1, 4, 'completed', 'mid');
+    expect(st.scheduledMatches[0].status).toBe('completed');
+
+    // Duplicate trait skill drink grants advertised +3 total (+2 base +1 extra) + 50 EXP
+    const p = st.roster[0];
+    p.traits.push('power_hitter');
+    const basePower = p.stats.power;
+    addConsumableToInventory(st, 'skill_steak_bento', 1);
+    const drinkRes = useConsumableOnPlayer(st, p.id, 'skill_steak_bento');
+    expect(drinkRes.ok).toBe(true);
+    expect(p.stats.power).toBe(Math.min(99, basePower + 3));
   });
 });

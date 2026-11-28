@@ -55,6 +55,7 @@ export const MatchView: React.FC<Props> = ({
     if (anim.timestamp === lastAnimTsRef.current) return;
     if (anim.type === 'hr') {
       lastAnimTsRef.current = anim.timestamp;
+      setFastballOverlay(null);
       setHrOverlay({
         key: anim.timestamp,
         batterId: anim.batterId,
@@ -65,6 +66,7 @@ export const MatchView: React.FC<Props> = ({
       });
     } else if (anim.isPowerFastball && (anim.pitchVelocity ?? 0) >= 150) {
       lastAnimTsRef.current = anim.timestamp;
+      setHrOverlay(null);
       setFastballOverlay({
         key: anim.timestamp,
         pitcherId: anim.pitcherId,
@@ -297,7 +299,7 @@ export const MatchView: React.FC<Props> = ({
             aria-label="比赛球场，显示投打双方、守备位置和垒上跑者"
             style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' }}
           />
-          {hrOverlay && !hrOverlay.isPlayerHit && (
+          {hrOverlay && !hrOverlay.isPlayerHit && !fastballOverlay && (
             <HomeRunOverlay
               key={hrOverlay.key}
               batter={null}

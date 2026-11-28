@@ -57,6 +57,9 @@ export function loadGameFromSlot(slotId: SaveSlotId): GameState | null {
     if (state.activeBracket === undefined) {
       state.activeBracket = null;
     }
+    if (typeof state.hasAdvancedKoshien !== 'boolean') {
+      state.hasAdvancedKoshien = false;
+    }
     if (!state.sponsors || typeof state.sponsors !== 'object') {
       state.sponsors = {};
     }

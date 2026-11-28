@@ -4,6 +4,8 @@ class AudioEngine {
   private ctx: AudioContext | null = null;
   private bgmTimer: number | null = null;
   private bgmMode: 'campus' | 'match' | 'none' = 'none';
+  private desiredBgmMode: 'campus' | 'match' | null = null;
+  private unlockListenersAttached = false;
   private stepIdx = 0;
   private settings: GameSettings = {
     fpsCap: 60,
@@ -12,6 +14,21 @@ class AudioEngine {
     bgmVolume: 0.35,
     sfxVolume: 0.65,
   };
+
+  private attachUnlockListeners(): void {
+    if (this.unlockListenersAttached || typeof window === 'undefined') return;
+    this.unlockListenersAttached = true;
+    const unlock = () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+      this.unlockListenersAttached = false;
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+  }
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -23,15 +40,27 @@ class AudioEngine {
       if (Ctx) this.ctx = new Ctx();
     }
     if (this.ctx && this.ctx.state === 'suspended') {
+      this.attachUnlockListeners();
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
   }
 
+  private clearBgmTimer(): void {
+    if (this.bgmTimer !== null) {
+      clearInterval(this.bgmTimer);
+      this.bgmTimer = null;
+    }
+    this.bgmMode = 'none';
+  }
+
   public updateSettings(s: GameSettings): void {
+    const wasBgmEnabled = this.settings.bgmEnabled;
     this.settings = { ...s };
     if (!s.bgmEnabled) {
-      this.stopBgm();
+      this.clearBgmTimer();
+    } else if (!wasBgmEnabled && this.desiredBgmMode) {
+      this.startBgm(this.desiredBgmMode);
     }
   }
 
@@ -43,7 +72,7 @@ class AudioEngine {
     delay = 0
   ): void {
     const ctx = this.ensureContext();
-    if (!ctx) return;
+    if (!ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -54,14 +83,27 @@ class AudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+      } catch {
+        // ignore disconnect errors
+      }
+      try {
+        gain.disconnect();
+      } catch {
+        // ignore disconnect errors
+      }
+    };
     osc.start(now);
     osc.stop(now + duration + 0.02);
   }
 
   public startBgm(mode: 'campus' | 'match'): void {
+    this.desiredBgmMode = mode;
     if (!this.settings.bgmEnabled) return;
     if (this.bgmMode === mode && this.bgmTimer !== null) return;
-    this.stopBgm();
+    this.clearBgmTimer();
     this.bgmMode = mode;
     this.stepIdx = 0;
 
@@ -85,11 +127,8 @@ class AudioEngine {
   }
 
   public stopBgm(): void {
-    if (this.bgmTimer !== null) {
-      clearInterval(this.bgmTimer);
-      this.bgmTimer = null;
-    }
-    this.bgmMode = 'none';
+    this.clearBgmTimer();
+    this.desiredBgmMode = null;
   }
 
   public playSfx(

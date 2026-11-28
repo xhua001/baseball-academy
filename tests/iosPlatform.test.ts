@@ -53,8 +53,10 @@ describe('iOS platform configuration & assets', () => {
     expect(plist).toContain('<string>青春全垒打</string>');
   });
 
-  it('aligns Xcode project versions with package.json 1.7.0 / build 8', async () => {
+  it('aligns Xcode project versions with package.json and a positive build number', async () => {
     const fs = await loadNodeModule<FsPromisesApi>('node:fs/promises');
+    const pkgPath = await resolveProjectFile('package.json');
+    const pkg = JSON.parse(await fs.readFile(pkgPath, 'utf8')) as { version: string };
     const pbxPath = await resolveProjectFile(
       'ios',
       'App',
@@ -63,10 +65,18 @@ describe('iOS platform configuration & assets', () => {
     );
     const pbx = await fs.readFile(pbxPath, 'utf8');
 
-    const marketingMatches = pbx.match(/MARKETING_VERSION = 1\.7\.0;/g) ?? [];
-    const buildMatches = pbx.match(/CURRENT_PROJECT_VERSION = 8;/g) ?? [];
+    const escapedVersion = pkg.version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const marketingMatches =
+      pbx.match(new RegExp(`MARKETING_VERSION = ${escapedVersion};`, 'g')) ?? [];
+    const buildMatches = Array.from(
+      pbx.matchAll(/CURRENT_PROJECT_VERSION = (\d+);/g),
+      (m) => Number(m[1])
+    );
     expect(marketingMatches.length).toBeGreaterThanOrEqual(2);
     expect(buildMatches.length).toBeGreaterThanOrEqual(2);
+    for (const buildNum of buildMatches) {
+      expect(buildNum).toBeGreaterThan(0);
+    }
   });
 
   it('provides a valid landscape PWA manifest and PNG icons including iOS AppIcon', async () => {

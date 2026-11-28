@@ -1,6 +1,7 @@
 import { GameState, SponsorDef, SponsorState, TrainingPointType } from './types';
 import { CLUB_ACTIVITY_MAP, SPONSORS, SPONSOR_MAP } from '../data/sponsors';
 import { addManagerAffection } from './managerEngine';
+import { getStatCapsForPlayer } from './progressionEngine';
 
 export const MAX_ACTIVITIES_PER_MONTH = 2;
 
@@ -20,6 +21,7 @@ export function isSponsorUnlocked(state: GameState, def: SponsorDef): boolean {
   }
   if (def.requireKoshienAdvanceOrRep !== undefined) {
     const koshienInProgressOrWon =
+      Boolean(state.hasAdvancedKoshien) ||
       (state.activeBracket !== null && state.activeBracket.currentRound >= 2) ||
       state.championshipsCount >= 1;
     return koshienInProgressOrWon || state.reputation >= def.requireKoshienAdvanceOrRep;
@@ -253,7 +255,7 @@ export function runClubActivity(
     summary = '📖 学霸互助会效率拉满！全队学力 +8，战术点 +10！';
   } else if (activityId === 'act_beach_camp') {
     for (const p of state.roster) {
-      const cap = p.isEasterEggSSR ? 110 : 99;
+      const { statCap: cap } = getStatCapsForPlayer(p);
       p.stats.power = Math.min(cap, p.stats.power + 2);
       p.stats.contact = Math.min(cap, p.stats.contact + 2);
       p.stats.control = Math.min(cap, p.stats.control + 2);

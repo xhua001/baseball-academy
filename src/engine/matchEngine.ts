@@ -42,11 +42,6 @@ export const TACTIC_META: Record<
     desc: '利用跑垒速度推进垒包，打乱对方投手节奏',
     isOffense: true,
   },
-  pinch_hit: {
-    name: '王牌代打',
-    desc: '激发打者集中力，本打席打击能力显著增强',
-    isOffense: true,
-  },
   pitch_challenge: {
     name: '正面决胜',
     desc: '全力直球压制，高三振率，略有长打风险',
@@ -185,7 +180,9 @@ function buildClutchPrompt(
   const runnerInScoring = b2 || b3;
 
   if (isPlayerBatting) {
-    const tactics: MatchTactic[] = ['power_swing', 'contact_hit', 'bunt', 'steal'];
+    const tactics: MatchTactic[] = ['power_swing', 'contact_hit'];
+    if ((b1 || b2 || b3) && match.outs < 2) tactics.push('bunt');
+    if ((b1 || b2) && match.outs < 2) tactics.push('steal');
     if (match.spiritGauge >= 60) tactics.push('youth_spirit');
     if (bonuses.canUseActiveSkill && !match.managerCheerUsed) {
       tactics.push('manager_cheer');
@@ -369,10 +366,18 @@ export function stepMatchPlateAppearance(
         text: `🔄 监督果断换投！${relief.name} 登板接管投手丘！`,
         highlight: 'special',
       });
+    } else {
+      match.logs.push({
+        inning: match.inning,
+        isTop: true,
+        text: `⚠️ 牛棚已无可用后援投手，${pitcher.name} 咬牙继续坚守投手丘！`,
+        highlight: 'out',
+      });
     }
   } else if (tactic === 'intentional_walk' && match.isTop) {
-    const { newBases, runs } = advanceRunners(match.bases, 1);
-    match.bases = newBases;
+    const [b1, b2, b3] = match.bases;
+    const runs = b1 && b2 && b3 ? 1 : 0;
+    match.bases = [true, b1 || b2, (b1 && b2) || b3];
     if (runs > 0) {
       match.rivalScore += runs;
       match.rivalInningScores[match.inning - 1] =
@@ -381,8 +386,11 @@ export function stepMatchPlateAppearance(
     match.logs.push({
       inning: match.inning,
       isTop: true,
-      text: `🛡️ 敬远保送对手强打，准备抓下一棒制造双杀。`,
-      highlight: 'out',
+      text:
+        runs > 0
+          ? `🛡️ 满垒敬远保送挤回 1 分，准备抓下一棒制造双杀。`
+          : `🛡️ 敬远保送对手强打，准备抓下一棒制造双杀。`,
+      highlight: runs > 0 ? 'score' : 'out',
     });
     return match;
   }
@@ -453,12 +461,18 @@ export function stepMatchPlateAppearance(
         match.logs.push({
           inning: match.inning,
           isTop: false,
-          text: `⚡ 疾风盗垒成功！对方捕手传球不及！`,
-          highlight: 'hit',
+          text:
+            runs > 0
+              ? `⚡ 疾风盗垒成功！三垒跑者趁势冲回本垒得 ${runs} 分！`
+              : `⚡ 疾风盗垒成功！对方捕手传球不及！`,
+          highlight: runs > 0 ? 'score' : 'hit',
         });
+        if (runs > 0 && !match.isTop && match.inning >= 9 && match.playerScore > match.rivalScore) {
+          return checkHalfInningEnd(match, state);
+        }
       } else {
         match.outs += 1;
-        match.bases = [false, match.bases[1], match.bases[2]];
+        match.bases = b2 ? [b1, false, b3] : [false, b2, b3];
         match.logs.push({
           inning: match.inning,
           isTop: false,
@@ -727,6 +741,17 @@ function checkHalfInningEnd(match: MatchState, state: GameState): MatchState {
       if (match.inning >= 12) {
         match.finished = true;
         match.playerWon = match.playerScore >= match.rivalScore;
+        match.logs.push({
+          inning: match.inning,
+          isTop: false,
+          text:
+            match.playerScore === match.rivalScore
+              ? `⚖️ 延长战满 12 局战成 ${match.playerScore}:${match.rivalScore} 平手，依赛会裁定由主场 ${state.schoolName} 晋级获胜！`
+              : match.playerWon
+                ? `🏆 延长 12 局苦战！${state.schoolName} ${match.playerScore}:${match.rivalScore} 击败 ${match.rival.name}！`
+                : `💦 延长 12 局惜败……${state.schoolName} ${match.playerScore}:${match.rivalScore} 不敌 ${match.rival.name}。`,
+          highlight: 'special',
+        });
         return match;
       }
 

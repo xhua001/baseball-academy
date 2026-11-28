@@ -37,7 +37,7 @@ import {
   computeMonthlySponsorSummary,
   tickActivityCooldowns,
 } from './managementEngine';
-import { addConsumableToInventory, grantPlayerExp } from './progressionEngine';
+import { addConsumableToInventory, getStatCapsForPlayer, grantPlayerExp } from './progressionEngine';
 import { assignRosterArtwork } from './portraitAssignment';
 import { createInitialStoryState } from './storyEngine';
 import { RIVAL_MAP, RIVAL_SCHOOLS } from '../data/rivals';
@@ -120,6 +120,7 @@ export function createNewGameState(
     activitiesUsedThisMonth: 0,
     activityCooldowns: {},
     championshipsCount: 0,
+    hasAdvancedKoshien: false,
     playthroughNumber: (ngPlus?.playthroughCount ?? 0) + 1,
     storyState: createInitialStoryState(),
   };
@@ -136,19 +137,20 @@ export function getTournamentForMonth(
   title: string;
   rival: RivalSchoolDef;
 } | null {
+  const yearIdx = [0, 2, 3][year - 1] ?? Math.max(0, year - 1);
   if (month === 5) {
     const pool = RIVAL_SCHOOLS.filter((r) => r.tier === 'spring');
-    const rival = pool[Math.min(pool.length - 1, year)] || pool[0];
+    const rival = pool[Math.min(pool.length - 1, yearIdx)] || pool[0];
     return { type: 'spring', title: `高${year}年 春季大赛`, rival };
   }
   if (month === 8) {
     const pool = RIVAL_SCHOOLS.filter((r) => r.tier === 'summer');
-    const rival = pool[Math.min(pool.length - 1, year)] || pool[0];
+    const rival = pool[Math.min(pool.length - 1, yearIdx)] || pool[0];
     return { type: 'summer', title: `高${year}年 夏季全国大赛`, rival };
   }
   if (month === 10) {
     const pool = RIVAL_SCHOOLS.filter((r) => r.tier === 'national_day');
-    const rival = pool[Math.min(pool.length - 1, year)] || pool[0];
+    const rival = pool[Math.min(pool.length - 1, yearIdx)] || pool[0];
     return { type: 'national_day', title: `高${year}年 10月国庆赛会`, rival };
   }
   return null;
@@ -184,8 +186,7 @@ export function advanceOneMonth(state: GameState): {
   for (const p of state.roster) {
     if (p.suspendedMonths > 0) p.suspendedMonths -= 1;
 
-    const cap = p.isEasterEggSSR ? 110 : 99;
-    const velCap = p.isEasterEggSSR ? 168 : 160;
+    const { statCap: cap, velCap } = getStatCapsForPlayer(p);
     const preset = state.trainingPreset;
 
     const studyBase = (1.5 + studyFacilities * 1.4 + sponsorSummary.studyBonus) * bonuses.studyGrowthMult;
@@ -265,7 +266,7 @@ export function advanceOneMonth(state: GameState): {
       const uniformId =
         state.roster.find((p) => p.isProtagonist)?.appearance.uniformId ||
         'classic_stripe';
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < 2 && state.roster.length < MAX_ROSTER_SIZE; i++) {
         const pos = ALL_POSITIONS[Math.floor(Math.random() * ALL_POSITIONS.length)];
         state.roster.push(
           generateTeammate(
@@ -496,8 +497,7 @@ export function trainPlayerWithPoints(
 
   state.points[ptType] -= cost;
   p.fatigue = Math.min(100, p.fatigue + 12);
-  const cap = p.isEasterEggSSR ? 110 : 99;
-  const velCap = p.isEasterEggSSR ? 168 : 160;
+  const { statCap: cap, velCap } = getStatCapsForPlayer(p);
 
   const expRes = grantPlayerExp(p, 35);
   const lvNote =
@@ -721,9 +721,8 @@ export function markScheduledMatchStatus(
   status: ScheduledMatch['status'],
   period?: MonthPeriod
 ): void {
-  const found = period
-    ? getScheduledMatchForSlot(state, year, month, period)
-    : getScheduledMatchForMonth(state, year, month);
+  if (!period) return;
+  const found = getScheduledMatchForSlot(state, year, month, period);
   if (found) {
     found.status = status;
     found.triggered = true;
@@ -750,9 +749,9 @@ export function createKoshienBracket(
 
   // 7 NPC teams sorted from lighter QF foe up to Finals boss
   const qfOpp = officialPool[0] || practiceExtras[0];
-  const sfTopA = officialPool[1] || practiceExtras[1];
+  const sfTopA = officialPool[2] || practiceExtras[1];
   const sfTopB = practiceExtras[0] || officialPool[0];
-  const botA = officialPool[2] || practiceExtras[2];
+  const botA = officialPool[1] || practiceExtras[2];
   const botB = practiceExtras[1] || officialPool[1];
   const botC = officialPool[3] || officialPool[officialPool.length - 1];
   const botD = practiceExtras[2] || officialPool[0];
@@ -907,6 +906,8 @@ export function advanceKoshienBracket(
     );
     return { finished: true, champion: false, roundName, fatigueRecovered: 0 };
   }
+
+  state.hasAdvancedKoshien = true;
 
   if (curRound === 3) {
     bracket.status = 'champion';

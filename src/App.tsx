@@ -36,6 +36,7 @@ import {
 import {
   completeStoryNode,
   getDueMonthlyStoryNode,
+  getStoryReplayExtraLines,
   recordRivalMatchResult,
 } from './engine/storyEngine';
 import {
@@ -62,6 +63,7 @@ import {
   CampusInteractionState,
   computeAutoFitCamera,
   renderIsometricCampus,
+  resetCampusMotionState,
   screenToGrid,
   stepCampusChibiMovement,
 } from './renderer/isoCampusCanvas';
@@ -231,17 +233,28 @@ export const App: React.FC = () => {
 
   // Auto-pause & silent auto-save when Android app goes to background!
   useEffect(() => {
+    const clearPointerGestures = () => {
+      pointersRef.current.clear();
+      pinchRef.current.active = false;
+      dragRef.current.active = false;
+      dragRef.current.moved = false;
+    };
     const onVis = () => {
       if (document.hidden && stateRef.current) {
+        clearPointerGestures();
         saveGameToSlot('auto', stateRef.current);
         setSaveSlots(listSaveSlots());
         audioEngine.stopBgm();
-      } else if (!document.hidden && screen === 'campus') {
-        audioEngine.startBgm('campus');
+      } else if (!document.hidden && (screen === 'campus' || screen === 'match')) {
+        audioEngine.startBgm(screen === 'match' ? 'match' : 'campus');
       }
     };
     document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
+    window.addEventListener('blur', clearPointerGestures);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('blur', clearPointerGestures);
+    };
   }, [screen]);
 
   // Campus render & real-time loop (respects 30/60fps cap)
@@ -360,9 +373,35 @@ export const App: React.FC = () => {
     return () => cancelAnimationFrame(raf);
   }, [screen, settings.fpsCap, openModal, eventQueue.length]);
 
+  const resetSessionUiState = () => {
+    hasAutoFittedRef.current = false;
+    monthEndWarnedMonthRef.current = -1;
+    activeMatchPeriodRef.current = undefined;
+    pointersRef.current.clear();
+    pinchRef.current.active = false;
+    dragRef.current.active = false;
+    dragRef.current.moved = false;
+    setOpenModal(null);
+    setActiveStoryModal(null);
+    setScheduledReminder(null);
+    setMonthEndGuard(null);
+    setPendingMatchReturn(null);
+    setPendingRecruit(null);
+    setEventQueue([]);
+    setActiveMatch(null);
+    setInter({
+      buildDefId: null,
+      blueprintMode: false,
+      relocatingUid: null,
+      hoverGrid: null,
+      selectedFacilityUid: null,
+    });
+    resetCampusMotionState();
+  };
+
   const handleCreateConfirm = (schoolName: string, config: ProtagonistConfig) => {
     const fresh = createNewGameState(schoolName, config, ngPlus);
-    hasAutoFittedRef.current = false;
+    resetSessionUiState();
     setState(fresh);
     saveGameToSlot('auto', fresh);
     setSaveSlots(listSaveSlots());
@@ -392,7 +431,7 @@ export const App: React.FC = () => {
   const handleLoadSlot = (slotId: SaveSlotId) => {
     const loaded = loadGameFromSlot(slotId);
     if (!loaded) return;
-    hasAutoFittedRef.current = false;
+    resetSessionUiState();
     setState(loaded);
     setScreen('campus');
     audioEngine.startBgm('campus');
@@ -439,6 +478,11 @@ export const App: React.FC = () => {
 
   // Canvas pointer handlers (pan + touch pinch-to-zoom + tap-to-build / relocate / select)
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic/unsupported pointer capture
+    }
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointersRef.current.size === 2) {
       const pts = Array.from(pointersRef.current.values());
@@ -498,6 +542,13 @@ export const App: React.FC = () => {
   };
 
   const onPointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore if already released
+    }
     pointersRef.current.delete(e.pointerId);
     if (pointersRef.current.size === 0) {
       pinchRef.current.active = false;
@@ -506,6 +557,13 @@ export const App: React.FC = () => {
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore if already released
+    }
     pointersRef.current.delete(e.pointerId);
     if (pinchRef.current.active) {
       if (pointersRef.current.size === 0) {
@@ -649,6 +707,15 @@ export const App: React.FC = () => {
               ].slice(0, 12);
             }
           }
+          if (rivalOutcome.epilogueNode && rivalOutcome.epilogueLines.length > 0) {
+            setActiveStoryModal({
+              node: {
+                ...rivalOutcome.epilogueNode,
+                lines: rivalOutcome.epilogueLines,
+              },
+              isReplay: true,
+            });
+          }
 
           let toastMsg = `${finalMatch.playerWon ? '🏆 胜利' : '💪 完赛'}！资金 +¥${reward.fundsGain}，声望 +${reward.reputationGain}`;
 
@@ -676,6 +743,14 @@ export const App: React.FC = () => {
               'classic_stripe';
             const candidates = generateRecruitCandidatesForRival(finalMatch.rival, uniformId);
             setPendingRecruit({ rival: finalMatch.rival, candidates });
+          }
+
+          if (
+            state.activeBracket?.status === 'in_progress' ||
+            getPendingMatchesForCurrentMonth(state).length > 0
+          ) {
+            monthEndWarnedMonthRef.current = -1;
+            state.dayProgress = Math.min(state.dayProgress, 90);
           }
 
           setState({ ...state });
@@ -707,16 +782,6 @@ export const App: React.FC = () => {
     monthEndWarnedMonthRef.current = -1;
     saveGameToSlot('auto', st);
     setSaveSlots(listSaveSlots());
-    const nextSched = getScheduledMatchForMonth(st, st.year, st.month);
-    if (
-      nextSched &&
-      nextSched.status === 'scheduled' &&
-      !nextSched.triggered &&
-      !st.matchThisMonthDone
-    ) {
-      nextSched.triggered = true;
-      setScheduledReminder({ ...nextSched });
-    }
     setState({ ...st });
     if (events.length > 0) setEventQueue((q) => [...q, ...events]);
   };
@@ -733,6 +798,7 @@ export const App: React.FC = () => {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
+        onLostPointerCapture={onPointerCancel}
         onWheel={onWheel}
         style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
       />
@@ -1098,7 +1164,11 @@ export const App: React.FC = () => {
           state={state}
           onReplayNode={(node) => {
             setOpenModal(null);
-            setActiveStoryModal({ node, isReplay: true });
+            setActiveStoryModal({
+              node,
+              isReplay: true,
+              extraLines: getStoryReplayExtraLines(state, node),
+            });
           }}
           onClose={() => setOpenModal(null)}
         />
@@ -1188,9 +1258,10 @@ export const App: React.FC = () => {
             setState({ ...state });
             showToast(`${p.name} 学会了特技【${tr.name}】！`);
           }}
-          onUpdateRoster={() => setState({ ...state })}
+          onUpdateRoster={() => setState({ ...state, roster: [...state.roster] })}
           onNotify={showToast}
           onOpenPointsGuide={(pt) => {
+            setPendingMatchReturn(null);
             setPointsFocusType(pt ?? null);
             setOpenModal('points');
           }}
@@ -1236,7 +1307,7 @@ export const App: React.FC = () => {
       {openModal === 'match_select' && (
         <MatchSelectModal
           state={state}
-          onUpdateRoster={() => setState({ ...state })}
+          onUpdateRoster={() => setState({ ...state, roster: [...state.roster] })}
           onNotify={showToast}
           onOpenBracket={() => setOpenModal('bracket')}
           onStartMatch={(
@@ -1440,7 +1511,7 @@ export const App: React.FC = () => {
           onReturnTitle={() => {
             saveGameToSlot('auto', state);
             setSaveSlots(listSaveSlots());
-            setOpenModal(null);
+            resetSessionUiState();
             audioEngine.stopBgm();
             setScreen('title');
           }}
@@ -1546,6 +1617,7 @@ export const App: React.FC = () => {
               mgr ? mgr.heirloomId : null
             );
             setNgPlus(updatedNg);
+            resetSessionUiState();
             setState(null);
             setScreen('create');
           }}

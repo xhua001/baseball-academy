@@ -229,7 +229,6 @@ export type MatchTactic =
   | 'contact_hit'
   | 'bunt'
   | 'steal'
-  | 'pinch_hit'
   | 'pitch_challenge'
   | 'pitch_corner'
   | 'intentional_walk'
@@ -589,6 +588,7 @@ export interface GameState {
   activitiesUsedThisMonth: number;
   activityCooldowns: Record<string, number>;
   championshipsCount: number;
+  hasAdvancedKoshien?: boolean;
   playthroughNumber: number;
   storyState: StoryProgressState;
 }

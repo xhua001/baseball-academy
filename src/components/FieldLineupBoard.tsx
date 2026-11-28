@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { Player, Position } from '../engine/types';
 import {
   FIELD_POSITIONS,
@@ -31,50 +31,40 @@ const POSITION_COORDS: Record<Position, { left: number; top: number; label: stri
 export const FieldLineupBoard: React.FC<Props> = ({ roster, onUpdateRoster }) => {
   const [selectedPos, setSelectedPos] = useState<Position>('P');
 
-  const slots = useMemo(() => buildFieldDiamondSlots(roster), [roster]);
+  const slots = buildFieldDiamondSlots(roster);
   const selectedOccupant = slots[selectedPos];
 
-  const lineupBatters = useMemo(
-    () =>
-      roster
-        .filter((p) => p.battingOrder !== null)
-        .sort((a, b) => (a.battingOrder ?? 99) - (b.battingOrder ?? 99)),
-    [roster]
-  );
+  const lineupBatters = roster
+    .filter((p) => p.battingOrder !== null)
+    .sort((a, b) => (a.battingOrder ?? 99) - (b.battingOrder ?? 99));
 
   // Build reverse lookup so the batting-order panel shows where each batter fields
-  const fieldingPosByPlayerId = useMemo(() => {
-    const map: Record<string, Position> = {};
-    for (const pos of FIELD_POSITIONS) {
-      const p = slots[pos];
-      if (p) map[p.id] = pos;
-    }
-    return map;
-  }, [slots]);
+  const fieldingPosByPlayerId: Record<string, Position> = {};
+  for (const pos of FIELD_POSITIONS) {
+    const p = slots[pos];
+    if (p) fieldingPosByPlayerId[p.id] = pos;
+  }
 
-  const candidates = useMemo(() => {
-    const active = roster.filter((p) => p.suspendedMonths === 0);
-    if (selectedPos === 'P') {
-      return active
-        .filter((p) => p.position === 'P' || p.isTwoWay)
-        .sort((a, b) => {
-          if (a.isStartingPitcher !== b.isStartingPitcher) return a.isStartingPitcher ? -1 : 1;
-          return getPlayerOverall(b) - getPlayerOverall(a);
-        });
-    }
-
-    return active
-      .filter((p) => !p.isStartingPitcher)
-      .sort((a, b) => {
-        const aIsBench = a.battingOrder === null ? 0 : 1;
-        const bIsBench = b.battingOrder === null ? 0 : 1;
-        if (aIsBench !== bIsBench) return aIsBench - bIsBench;
-        const aNat = a.position === selectedPos ? 0 : 1;
-        const bNat = b.position === selectedPos ? 0 : 1;
-        if (aNat !== bNat) return aNat - bNat;
-        return getPlayerOverall(b) - getPlayerOverall(a);
-      });
-  }, [roster, selectedPos]);
+  const activeCandidates = roster.filter((p) => p.suspendedMonths === 0);
+  const candidates =
+    selectedPos === 'P'
+      ? activeCandidates
+          .filter((p) => p.position === 'P' || p.isTwoWay)
+          .sort((a, b) => {
+            if (a.isStartingPitcher !== b.isStartingPitcher) return a.isStartingPitcher ? -1 : 1;
+            return getPlayerOverall(b) - getPlayerOverall(a);
+          })
+      : activeCandidates
+          .filter((p) => !p.isStartingPitcher)
+          .sort((a, b) => {
+            const aIsBench = a.battingOrder === null ? 0 : 1;
+            const bIsBench = b.battingOrder === null ? 0 : 1;
+            if (aIsBench !== bIsBench) return aIsBench - bIsBench;
+            const aNat = a.position === selectedPos ? 0 : 1;
+            const bNat = b.position === selectedPos ? 0 : 1;
+            if (aNat !== bNat) return aNat - bNat;
+            return getPlayerOverall(b) - getPlayerOverall(a);
+          });
 
   const handleSelectCandidate = (candidateId: string) => {
     audioEngine.playSfx('click');

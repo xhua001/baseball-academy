@@ -67,7 +67,7 @@ describe('v1.4 Features: Points Transparency, Schedule Booking & HR Metadata', (
 
     // Re-book and mark completed
     schedulePracticeMatch(state, 1, 6, 'early', practiceRival.id);
-    markScheduledMatchStatus(state, 1, 6, 'completed');
+    markScheduledMatchStatus(state, 1, 6, 'completed', 'early');
     expect(getScheduledMatchForMonth(state, 1, 6)?.status).toBe('completed');
   });
 

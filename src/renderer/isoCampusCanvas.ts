@@ -45,6 +45,10 @@ interface PlayerMotionState {
 
 const playerMotionMap = new Map<string, PlayerMotionState>();
 
+export function resetCampusMotionState(): void {
+  playerMotionMap.clear();
+}
+
 function getMotionState(playerId: string): PlayerMotionState {
   let m = playerMotionMap.get(playerId);
   if (!m) {
@@ -133,6 +137,27 @@ export function computeAutoFitCamera(
     offsetY: Math.round(targetCenterY - canvasH * 0.24 - centerIsoY),
     zoom,
   };
+}
+
+/**
+ * Clamps camera pan offsets so the campus diamond always remains reachable inside the viewport.
+ */
+export function clampCampusCamera(
+  cam: CampusCamera,
+  canvasW: number,
+  canvasH: number,
+  gridWidth: number,
+  gridHeight: number
+): CampusCamera {
+  const z = cam.zoom;
+  const minOffsetX = -canvasW * 0.3 - gridWidth * (TILE_W / 2) * z;
+  const maxOffsetX = canvasW * 0.3 + gridHeight * (TILE_W / 2) * z;
+  const minOffsetY = -canvasH * 0.04 - (gridWidth + gridHeight) * (TILE_H / 2) * z;
+  const maxOffsetY = canvasH * 0.56;
+
+  cam.offsetX = Math.max(minOffsetX, Math.min(maxOffsetX, cam.offsetX));
+  cam.offsetY = Math.max(minOffsetY, Math.min(maxOffsetY, cam.offsetY));
+  return cam;
 }
 
 function drawIsoDiamond(
@@ -409,6 +434,7 @@ export function renderIsometricCampus(
   inter: CampusInteractionState,
   timeSec: number
 ): void {
+  clampCampusCamera(cam, width, height, state.gridWidth, state.gridHeight);
   ctx.imageSmoothingEnabled = false;
 
   const origin = gridToScreen(0, 0, cam, width, height);

@@ -2,6 +2,7 @@ import {
   GameState,
   RivalCharacterDef,
   RivalCharacterId,
+  StoryDialogueLine,
   StoryNodeDef,
   StoryOutcome,
   StoryProgressState,
@@ -94,8 +95,21 @@ export function getDueMonthlyStoryNode(state: GameState): StoryNodeDef | null {
 }
 
 /**
+ * Returns post-match epilogue lines recorded for a story node's win/loss outcome (for replay).
+ */
+export function getStoryReplayExtraLines(
+  state: GameState,
+  node: StoryNodeDef
+): StoryDialogueLine[] {
+  const outcome = state.storyState?.nodeOutcomes?.[node.id];
+  if (outcome === 'win') return node.winLines ?? [];
+  if (outcome === 'loss') return node.lossLines ?? [];
+  return [];
+}
+
+/**
  * Records a head-to-head match result against one of the 4 lifelong rivals
- * and returns any post-match reaction dialogue lines + rival info.
+ * and returns any post-match reaction dialogue lines + rival info + epilogue node/lines.
  */
 export function recordRivalMatchResult(
   state: GameState,
@@ -105,10 +119,18 @@ export function recordRivalMatchResult(
   state: GameState;
   rival: RivalCharacterDef | null;
   reactionLine: string | null;
+  epilogueNode: StoryNodeDef | null;
+  epilogueLines: StoryDialogueLine[];
 } {
   const rival = getRivalForSchool(opponentSchoolId);
   if (!rival) {
-    return { state, rival: null, reactionLine: null };
+    return {
+      state,
+      rival: null,
+      reactionLine: null,
+      epilogueNode: null,
+      epilogueLines: [],
+    };
   }
 
   const prevStory = state.storyState ?? createInitialStoryState();
@@ -123,15 +145,21 @@ export function recordRivalMatchResult(
   const unlockedSet = new Set<RivalCharacterId>(prevStory.unlockedRivalIds);
   unlockedSet.add(rival.id);
 
-  // Also record win/loss outcome onto matching story nodes if already seen or due this year
+  // Record win/loss outcome onto matching story nodes for this year (including m03_data_wall before Sep in Year 1)
   const nextOutcomes = { ...prevStory.nodeOutcomes };
+  let epilogueNode: StoryNodeDef | null = null;
+  let epilogueLines: StoryDialogueLine[] = [];
   for (const node of STORY_NODES) {
     if (
       node.triggerSchoolIds?.includes(opponentSchoolId) &&
-      node.triggerYear === state.year &&
-      prevStory.completedNodeIds.includes(node.id)
+      node.triggerYear === state.year
     ) {
       nextOutcomes[node.id] = didWin ? 'win' : 'loss';
+      const candidateLines = (didWin ? node.winLines : node.lossLines) ?? [];
+      if (candidateLines.length > 0) {
+        epilogueNode = node;
+        epilogueLines = candidateLines;
+      }
     }
   }
 
@@ -153,6 +181,8 @@ export function recordRivalMatchResult(
     state: nextState,
     rival,
     reactionLine: didWin ? rival.winReaction : rival.lossReaction,
+    epilogueNode,
+    epilogueLines,
   };
 }
 
@@ -185,6 +215,12 @@ export function completeStoryNode(
     badgeSet.add(node.reward.badgeTitle);
   }
 
+  const existingOutcome = prevStory.nodeOutcomes[nodeId];
+  const resolvedOutcome: StoryOutcome =
+    outcome === 'normal' && (existingOutcome === 'win' || existingOutcome === 'loss')
+      ? existingOutcome
+      : outcome;
+
   const nextStory: StoryProgressState = {
     ...prevStory,
     completedNodeIds: alreadyCompleted
@@ -192,7 +228,7 @@ export function completeStoryNode(
       : [...prevStory.completedNodeIds, nodeId],
     nodeOutcomes: {
       ...prevStory.nodeOutcomes,
-      [nodeId]: outcome,
+      [nodeId]: resolvedOutcome,
     },
     unlockedRivalIds: Array.from(unlockedSet),
     earnedBadges: Array.from(badgeSet),

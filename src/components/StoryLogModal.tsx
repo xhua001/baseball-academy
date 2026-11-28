@@ -26,19 +26,19 @@ export const StoryLogModal: React.FC<StoryLogModalProps> = ({
   const badges = state.storyState?.earnedBadges ?? [];
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true">
-      <div className="modal-card modal-wide story-log-modal">
+    <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={onClose}>
+      <div className="modal-panel story-log-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <div>
-            <h3>📖 青春手账 · 主线与一生之敌</h3>
-            <div className="modal-sub">
+          <div style={{ minWidth: 0 }}>
+            <h2>📖 青春手账 · 主线与一生之敌</h2>
+            <div className="story-log-sub">
               {summary.currentActTitle} · 进度 {summary.completedCount}/{summary.totalCount}
               {summary.nextNode
                 ? ` · 下个节点：高${summary.nextNode.triggerYear} ${summary.nextNode.triggerMonth}月「${summary.nextNode.title}」`
                 : ' · 全部主线篇章已达成！'}
             </div>
           </div>
-          <button type="button" className="btn btn-sm" onClick={onClose}>
+          <button type="button" className="btn btn-sm btn-light" onClick={onClose}>
             ✕ 关闭
           </button>
         </div>
@@ -46,14 +46,14 @@ export const StoryLogModal: React.FC<StoryLogModalProps> = ({
         <div className="story-log-tabs">
           <button
             type="button"
-            className={`btn btn-sm ${tab === 'main' ? 'btn-primary' : ''}`}
+            className={`btn btn-sm ${tab === 'main' ? 'btn-primary' : 'btn-light'}`}
             onClick={() => setTab('main')}
           >
             📜 主线进度 ({summary.completedCount}/{summary.totalCount})
           </button>
           <button
             type="button"
-            className={`btn btn-sm ${tab === 'rivals' ? 'btn-primary' : ''}`}
+            className={`btn btn-sm ${tab === 'rivals' ? 'btn-primary' : 'btn-light'}`}
             onClick={() => setTab('rivals')}
           >
             🔥 一生之敌档案 ({unlockedRivals.size}/{RIVAL_CHARACTERS.length})
@@ -110,7 +110,7 @@ export const StoryLogModal: React.FC<StoryLogModalProps> = ({
                             {done && (
                               <button
                                 type="button"
-                                className="btn btn-sm story-replay-btn"
+                                className="btn btn-sm btn-light story-replay-btn"
                                 onClick={() => onReplayNode(node)}
                               >
                                 🎬 重温剧情
