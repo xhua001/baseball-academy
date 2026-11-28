@@ -36,6 +36,7 @@ import {
 import {
   completeStoryNode,
   getDueMonthlyStoryNode,
+  getRivalForSchool,
   getStoryReplayExtraLines,
   recordRivalMatchResult,
 } from './engine/storyEngine';
@@ -246,7 +247,14 @@ export const App: React.FC = () => {
         setSaveSlots(listSaveSlots());
         audioEngine.stopBgm();
       } else if (!document.hidden && (screen === 'campus' || screen === 'match')) {
-        audioEngine.startBgm(screen === 'match' ? 'match' : 'campus');
+        if (screen === 'match') {
+          const isRivalMatch = Boolean(activeMatch && getRivalForSchool(activeMatch.rival.id));
+          audioEngine.startBgm(isRivalMatch ? 'rival' : 'match');
+        } else if (activeStoryModalRef.current || stateRef.current?.graduated) {
+          audioEngine.startBgm('story');
+        } else {
+          audioEngine.startBgm('campus');
+        }
       }
     };
     document.addEventListener('visibilitychange', onVis);
@@ -255,7 +263,17 @@ export const App: React.FC = () => {
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('blur', clearPointerGestures);
     };
-  }, [screen]);
+  }, [screen, activeMatch]);
+
+  // Switch between sunny campus groove and nostalgic story/graduation ballad
+  useEffect(() => {
+    if (screen !== 'campus') return;
+    if (activeStoryModal || state?.graduated) {
+      audioEngine.startBgm('story');
+    } else {
+      audioEngine.startBgm('campus');
+    }
+  }, [screen, activeStoryModal, state?.graduated]);
 
   // Campus render & real-time loop (respects 30/60fps cap)
   useEffect(() => {

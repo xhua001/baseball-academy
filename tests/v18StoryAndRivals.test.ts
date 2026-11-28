@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { audioEngine } from '../src/engine/audioEngine';
 import {
   MAX_ROSTER_SIZE,
   advanceKoshienBracket,
@@ -271,5 +272,46 @@ describe('v1.8 Main Storyline & Lifelong Rivals', () => {
     const drinkRes = useConsumableOnPlayer(st, p.id, 'skill_steak_bento');
     expect(drinkRes.ok).toBe(true);
     expect(p.stats.power).toBe(Math.min(99, basePower + 3));
+  });
+
+  it('supports 4 BGM scene tracks (campus/match/rival/story), toggle resume, and new SFX safely', () => {
+    audioEngine.updateSettings({
+      fpsCap: 60,
+      bgmEnabled: true,
+      sfxEnabled: true,
+      bgmVolume: 0.4,
+      sfxVolume: 0.7,
+    });
+    for (const mode of ['campus', 'match', 'rival', 'story'] as const) {
+      audioEngine.startBgm(mode);
+      expect(audioEngine.getCurrentBgmMode()).toBe(mode);
+      expect(audioEngine.getDesiredBgmMode()).toBe(mode);
+    }
+
+    // Disabling then re-enabling BGM resumes desired track
+    audioEngine.updateSettings({
+      fpsCap: 60,
+      bgmEnabled: false,
+      sfxEnabled: true,
+      bgmVolume: 0.4,
+      sfxVolume: 0.7,
+    });
+    expect(audioEngine.getCurrentBgmMode()).toBe('none');
+    expect(audioEngine.getDesiredBgmMode()).toBe('story');
+
+    audioEngine.updateSettings({
+      fpsCap: 60,
+      bgmEnabled: true,
+      sfxEnabled: true,
+      bgmVolume: 0.4,
+      sfxVolume: 0.7,
+    });
+    expect(audioEngine.getCurrentBgmMode()).toBe('story');
+
+    // New SFX calls do not throw in headless environment
+    expect(() => audioEngine.playSfx('fastball')).not.toThrow();
+    expect(() => audioEngine.playSfx('cheer')).not.toThrow();
+    expect(() => audioEngine.playSfx('rival_sting')).not.toThrow();
+    audioEngine.stopBgm();
   });
 });

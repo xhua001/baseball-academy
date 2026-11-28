@@ -67,6 +67,7 @@ export const MatchView: React.FC<Props> = ({
     } else if (anim.isPowerFastball && (anim.pitchVelocity ?? 0) >= 150) {
       lastAnimTsRef.current = anim.timestamp;
       setHrOverlay(null);
+      audioEngine.playSfx('fastball');
       setFastballOverlay({
         key: anim.timestamp,
         pitcherId: anim.pitcherId,
@@ -84,13 +85,25 @@ export const MatchView: React.FC<Props> = ({
     }
   }, [match.pausedForClutch]);
 
-  // Start match BGM
+  // Play stadium cheer once when player wins the match
   useEffect(() => {
-    audioEngine.startBgm('match');
+    if (match.finished && match.playerWon) {
+      audioEngine.playSfx('cheer');
+    }
+  }, [match.finished, match.playerWon]);
+
+  // Start match or lifelong-rival duel BGM
+  useEffect(() => {
+    if (rivalChar) {
+      audioEngine.playSfx('rival_sting');
+      audioEngine.startBgm('rival');
+    } else {
+      audioEngine.startBgm('match');
+    }
     return () => {
       audioEngine.startBgm('campus');
     };
-  }, []);
+  }, [rivalChar]);
 
   // Canvas render loop
   useEffect(() => {
