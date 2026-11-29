@@ -3202,9 +3202,10 @@ select {
     padding: 12px 14px;
     gap: 8px;
   }
-  .rival-faceoff-avatar {
-    width: 68px;
-    height: 68px;
+  .rival-faceoff-avatar,
+  .rival-faceoff-side .player-illustration {
+    width: 68px !important;
+    height: 68px !important;
   }
   .rival-faceoff-vs {
     font-size: 24px;

@@ -1,6 +1,7 @@
 import { GameState, SportsMeetResult } from './types';
 import { getEffectiveStats } from './protagonist';
 import { addManagerAffection, getManagerPassiveBonuses } from './managerEngine';
+import { getStatCapsForPlayer } from './progressionEngine';
 
 export function runAprilSportsMeet(state: GameState): SportsMeetResult {
   const bonuses = getManagerPassiveBonuses(state);
@@ -47,7 +48,7 @@ export function runAprilSportsMeet(state: GameState): SportsMeetResult {
   // Boost players' speed & stamina
   const statGain = totalRank === 1 ? 3 : 2;
   for (const p of state.roster) {
-    const cap = p.isEasterEggSSR ? 110 : 99;
+    const { statCap: cap } = getStatCapsForPlayer(p);
     p.stats.speed = Math.min(cap, p.stats.speed + statGain);
     p.stats.stamina = Math.min(cap, p.stats.stamina + statGain);
     p.morale = Math.min(100, p.morale + 10);

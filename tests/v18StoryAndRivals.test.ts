@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { audioEngine } from '../src/engine/audioEngine';
+import { runAprilSportsMeet } from '../src/engine/sportsMeetEngine';
 import {
   MAX_ROSTER_SIZE,
   advanceKoshienBracket,
@@ -313,5 +314,29 @@ describe('v1.8 Main Storyline & Lifelong Rivals', () => {
     expect(() => audioEngine.playSfx('cheer')).not.toThrow();
     expect(() => audioEngine.playSfx('rival_sting')).not.toThrow();
     audioEngine.stopBgm();
+  });
+
+  it('preserves regular SSR 110 cap in April Sports Meet and gates Summer Koshien win epilogue to Finals', () => {
+    const st = makeTestState();
+    const ssr = st.roster[0];
+    ssr.rarity = 'SSR';
+    ssr.isEasterEggSSR = false;
+    ssr.stats.speed = 104;
+    ssr.stats.stamina = 106;
+    runAprilSportsMeet(st);
+    expect(ssr.stats.speed).toBeGreaterThanOrEqual(106);
+    expect(ssr.stats.stamina).toBeGreaterThanOrEqual(108);
+
+    // Year 3 Summer Koshien: beating summer_dragon (SF) should NOT fire Finals championship winLines
+    st.year = 3;
+    st.month = 8;
+    const sfWin = recordRivalMatchResult(st, 'summer_dragon', true);
+    expect(sfWin.epilogueNode).toBeNull();
+    expect(sfWin.epilogueLines).toHaveLength(0);
+
+    // Beating summer_emperor (Finals) SHOULD fire m11_ultimate_koshien winLines
+    const finalWin = recordRivalMatchResult(sfWin.state, 'summer_emperor', true);
+    expect(finalWin.epilogueNode?.id).toBe('m11_ultimate_koshien');
+    expect(finalWin.epilogueLines.length).toBeGreaterThan(0);
   });
 });

@@ -154,6 +154,14 @@ export function recordRivalMatchResult(
       node.triggerSchoolIds?.includes(opponentSchoolId) &&
       node.triggerYear === state.year
     ) {
+      // For multi-round Summer Koshien nodes (Semifinal + Final), only defeating the Final boss
+      // (summer_emperor) triggers the championship-concession win epilogue; losing to either triggers lossLines.
+      const isFinalsWinGated =
+        didWin &&
+        node.triggerSchoolIds.includes('summer_emperor') &&
+        opponentSchoolId !== 'summer_emperor';
+      if (isFinalsWinGated) continue;
+
       nextOutcomes[node.id] = didWin ? 'win' : 'loss';
       const candidateLines = (didWin ? node.winLines : node.lossLines) ?? [];
       if (candidateLines.length > 0) {

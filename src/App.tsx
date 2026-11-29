@@ -1635,6 +1635,7 @@ export const App: React.FC = () => {
               mgr ? mgr.heirloomId : null
             );
             setNgPlus(updatedNg);
+            audioEngine.stopBgm();
             resetSessionUiState();
             setState(null);
             setScreen('create');
