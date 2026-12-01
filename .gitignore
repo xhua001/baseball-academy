@@ -15,6 +15,8 @@ android/captures/
 android/.idea/
 *.apk
 *.aab
+!releases/**/*.apk
+!releases/**/*.exe
 
 # iOS build outputs
 ios/App/Pods/
