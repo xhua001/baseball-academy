@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Player, Position } from '../engine/types';
+import { GameState, Player, Position } from '../engine/types';
 import {
   FIELD_POSITIONS,
   assignFieldPositionPlayer,
@@ -8,11 +8,19 @@ import {
   getPlayerOverall,
   swapBattingOrder,
 } from '../engine/protagonist';
+import {
+  applyLineupPreset,
+  autoFillOptimalLineup,
+  computeActiveChemistry,
+  getPlayerAptitudeForPosition,
+  saveCurrentToLineupPreset,
+} from '../engine/depthProgressionEngine';
 import { PlayerAvatar } from '../renderer/animeArt';
 import { audioEngine } from '../engine/audioEngine';
 
 interface Props {
   roster: Player[];
+  state?: GameState;
   onUpdateRoster?: () => void;
 }
 
@@ -28,8 +36,9 @@ const POSITION_COORDS: Record<Position, { left: number; top: number; label: stri
   C: { left: 50, top: 87, label: '捕手' },
 };
 
-export const FieldLineupBoard: React.FC<Props> = ({ roster, onUpdateRoster }) => {
+export const FieldLineupBoard: React.FC<Props> = ({ roster, state, onUpdateRoster }) => {
   const [selectedPos, setSelectedPos] = useState<Position>('P');
+  const chem = state ? computeActiveChemistry(state) : null;
 
   const slots = buildFieldDiamondSlots(roster);
   const selectedOccupant = slots[selectedPos];
@@ -74,6 +83,92 @@ export const FieldLineupBoard: React.FC<Props> = ({ roster, onUpdateRoster }) =>
 
   return (
     <div className="field-lineup-layout">
+      {state && state.lineupPresets && (
+        <div
+          style={{
+            gridColumn: '1 / -1',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 6,
+            padding: '6px 10px',
+            background: '#f8fafc',
+            border: '1px solid #cbd5e1',
+            borderRadius: 8,
+          }}
+        >
+          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span style={{ fontSize: 11.5, fontWeight: 800, color: '#1e3a5f' }}>📋 阵型预设：</span>
+            {([0, 1, 2] as const).map((idx) => (
+              <button
+                key={idx}
+                type="button"
+                className={`btn btn-sm ${
+                  (state.activeLineupPresetIdx ?? 0) === idx ? 'btn-gold' : 'btn-light'
+                }`}
+                style={{ fontSize: 11, padding: '2px 8px' }}
+                onClick={() => {
+                  audioEngine.playSfx('click');
+                  applyLineupPreset(state, idx);
+                  onUpdateRoster?.();
+                }}
+              >
+                {state.lineupPresets?.[idx]?.name ?? `阵型${idx + 1}`}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="btn btn-sm btn-light"
+              style={{ fontSize: 11, padding: '2px 7px' }}
+              onClick={() => {
+                audioEngine.playSfx('click');
+                saveCurrentToLineupPreset(state, (state.activeLineupPresetIdx ?? 0) as 0 | 1 | 2);
+                onUpdateRoster?.();
+              }}
+            >
+              💾 保存当前
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              style={{ fontSize: 11, padding: '2px 7px' }}
+              onClick={() => {
+                audioEngine.playSfx('click');
+                const mode =
+                  state.activeLineupPresetIdx === 1
+                    ? 'defense'
+                    : state.activeLineupPresetIdx === 2
+                      ? 'rookie'
+                      : 'power';
+                autoFillOptimalLineup(state, mode);
+                onUpdateRoster?.();
+              }}
+            >
+              ✨ 按适任一键配阵
+            </button>
+          </div>
+          {chem && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 11 }}>
+              {chem.battery && (
+                <span className="badge badge-sr">
+                  🤝 投捕 Lv.{chem.battery.level} (控球+{chem.battery.controlBonus})
+                </span>
+              )}
+              {chem.keystone && (
+                <span className="badge badge-r">
+                  🧤 二游 Lv.{chem.keystone.level} (双杀+{Math.round(chem.keystone.doublePlayBonus * 100)}%)
+                </span>
+              )}
+              {chem.cleanup && (
+                <span className="badge badge-ssr">
+                  🔥 中心打线 Lv.{chem.cleanup.level}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       {/* Left: Baseball Field Diamond Diagram + Slot Replacement Selector */}
       <div className="field-diamond-wrap">
         <div className="field-diamond-board" aria-label="棒球场 9 守位阵型图">
@@ -219,10 +314,8 @@ export const FieldLineupBoard: React.FC<Props> = ({ roster, onUpdateRoster }) =>
             {candidates.map((cand) => {
               const isCurrent = selectedOccupant?.id === cand.id;
               const isBench = cand.battingOrder === null;
-              const isNatFit =
-                selectedPos === 'P'
-                  ? cand.position === 'P' || cand.isTwoWay
-                  : cand.position === selectedPos;
+              const aptGrade = getPlayerAptitudeForPosition(cand, selectedPos);
+              const isNatFit = aptGrade === 'S' || aptGrade === 'A';
               const currentField = fieldingPosByPlayerId[cand.id];
               return (
                 <button
@@ -238,7 +331,8 @@ export const FieldLineupBoard: React.FC<Props> = ({ roster, onUpdateRoster }) =>
                     {cand.name}
                     <small>
                       {' '}
-                      ({cand.position}·{getPlayerOverall(cand)})
+                      ({cand.position}·{getPlayerOverall(cand)}·
+                      {aptGrade === 'C' ? '⚠️陌生' : `适任${aptGrade}`})
                     </small>
                   </span>
                   <span className="field-cand-meta">

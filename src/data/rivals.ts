@@ -1,5 +1,10 @@
 import { Player, Position, Rarity, RivalSchoolDef, TrainingPointType } from '../engine/types';
 import { HAIR_COLORS } from './traits';
+import {
+  createInitialBreakthroughs,
+  createStarterPitches,
+  generatePositionAptitudes,
+} from '../engine/depthProgressionEngine';
 
 interface PracticeSeed {
   id: string;
@@ -289,6 +294,68 @@ const OFFICIAL_SCHOOLS: RivalSchoolDef[] = [
     rewardPoints: { batting: 40, pitching: 40, stamina: 35, tactics: 38 },
     color: '#e11d48',
   },
+
+  // === 1月新年全国杯对手 (4) ===
+  {
+    id: 'ny_snow_pine',
+    name: '雪松北国实业',
+    region: '1月新年杯·十六强',
+    tier: 'new_year',
+    difficulty: 5,
+    style: '严寒耐力铁血守备',
+    aceName: '雪村凛太郎',
+    aceVelocity: 142,
+    teamRating: 66,
+    rewardFunds: 1150,
+    rewardReputation: 18,
+    rewardPoints: { stamina: 20, pitching: 18, tactics: 14 },
+    color: '#0284c7',
+  },
+  {
+    id: 'ny_sunrise',
+    name: '初日东海学园',
+    region: '1月新年杯·八强',
+    tier: 'new_year',
+    difficulty: 6,
+    style: '新春疾风连打流',
+    aceName: '朝日阳斗',
+    aceVelocity: 148,
+    teamRating: 75,
+    rewardFunds: 1650,
+    rewardReputation: 25,
+    rewardPoints: { batting: 24, stamina: 22, tactics: 20 },
+    color: '#f97316',
+  },
+  {
+    id: 'ny_crimson_crane',
+    name: '丹顶鹤京都名门',
+    region: '1月新年杯·半决赛',
+    tier: 'new_year',
+    difficulty: 8,
+    style: '精准控球优雅配球',
+    aceName: '鹤见雅人',
+    aceVelocity: 154,
+    teamRating: 84,
+    rewardFunds: 2350,
+    rewardReputation: 36,
+    rewardPoints: { pitching: 30, tactics: 30, batting: 26 },
+    color: '#be123c',
+  },
+  {
+    id: 'ny_shogun',
+    name: '新年霸主·富士神鹰',
+    region: '1月新年杯·冠军决赛',
+    tier: 'new_year',
+    difficulty: 9,
+    style: '全国冬季王者之师',
+    aceName: '鹰司天翔',
+    aceVelocity: 160,
+    teamRating: 91,
+    rewardFunds: 3900,
+    rewardReputation: 58,
+    rewardPoints: { batting: 42, pitching: 42, stamina: 38, tactics: 38 },
+    color: '#1d4ed8',
+  },
 ];
 
 export const RIVAL_SCHOOLS: RivalSchoolDef[] = [
@@ -325,7 +392,8 @@ function hashString(input: string): number {
  */
 export function generateRecruitCandidatesForRival(
   rival: RivalSchoolDef,
-  uniformId: string
+  uniformId: string,
+  tournamentRound?: 1 | 2 | 3 | 4 | 5
 ): Player[] {
   const seed = hashString(rival.id);
   const base = Math.max(40, Math.min(92, rival.teamRating));
@@ -495,5 +563,32 @@ export function generateRecruitCandidatesForRival(
     activityText: '新加盟快腿',
   };
 
-  return [aceCandidate, sluggerCandidate, speedCandidate];
+  const candidates = [aceCandidate, sluggerCandidate, speedCandidate];
+  // Guarantee premium rarity in higher major-tournament rounds:
+  // R3 (八强) -> at least 1 SR; R4/R5 (半决赛/决赛) -> at least 1 SSR!
+  if (tournamentRound && tournamentRound >= 4) {
+    aceCandidate.rarity = 'SSR';
+    if (aceCandidate.traits.length < 2) {
+      aceCandidate.traits = Array.from(new Set([...aceCandidate.traits, 'doctor_k', 'iron_arm'])).slice(0, 2);
+    }
+  } else if (tournamentRound && tournamentRound >= 3 && aceCandidate.rarity === 'R') {
+    aceCandidate.rarity = 'SR';
+  }
+
+  for (const c of candidates) {
+    c.positionAptitudes = generatePositionAptitudes(c.position, c.secondaryPositions);
+    c.pitches =
+      c.position === 'P'
+        ? tournamentRound && tournamentRound >= 4
+          ? [
+              { pitchId: 'slider', level: 2 },
+              { pitchId: 'forkball', level: 2 },
+            ]
+          : createStarterPitches('P')
+        : [];
+    c.breakthroughs = createInitialBreakthroughs(c.position);
+    c.traitStars = Object.fromEntries(c.traits.map((t) => [t, 1]));
+  }
+
+  return candidates;
 }

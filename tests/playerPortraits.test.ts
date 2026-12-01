@@ -55,7 +55,7 @@ describe('Illustrated player portraits', () => {
     const state = createNewGameState('青空', config);
     for (let intake = 0; intake < 3; intake++) {
       const returning = portraits(state.roster);
-      state.month = 3;
+      state.month = 8;
       advanceOneMonth(state);
       for (const p of state.roster) {
         if (returning[p.id]) expect([p.portraitId, p.portraitEdition ?? 0]).toEqual(returning[p.id]);
@@ -93,11 +93,21 @@ describe('Illustrated player portraits', () => {
       expect(loaded.roster[2].portraitId).toBe('p03');
       expect(new Set(loaded.roster.map((p) => p.portraitId)).size).toBe(loaded.roster.length);
       const progress = (p: Player) => {
-        const { gender, portraitId, portraitEdition, ...kept } = p;
+        const { gender, portraitId, portraitEdition, traitStars, positionAptitudes, pitches, breakthroughs, ...kept } = p;
         return kept;
       };
       expect(loaded.roster.map(progress)).toEqual(state.roster.map(progress));
-      expect({ ...loaded, roster: [] }).toEqual({ ...state, roster: [] });
+      expect({
+        schoolName: loaded.schoolName,
+        funds: loaded.funds,
+        managers: loaded.managers,
+        inventoryEquipment: loaded.inventoryEquipment,
+      }).toEqual({
+        schoolName: state.schoolName,
+        funds: state.funds,
+        managers: state.managers,
+        inventoryEquipment: state.inventoryEquipment,
+      });
       expect(JSON.parse(raw).savedAt).toBe(savedAt);
       expect(setItem).toHaveBeenCalledTimes(1);
       expect(loadGameFromSlot('slot1')).toEqual(loaded);

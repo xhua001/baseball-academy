@@ -85,11 +85,11 @@ describe('v1.8 Main Storyline & Lifelong Rivals', () => {
     const { state: dup } = completeStoryNode(afterM01, 'm01_sakura_oath', 'normal');
     expect(dup.funds).toBe(afterM01.funds);
 
-    // Move to Year 1 June -> M02 triggers and unlocks R03 Kurosawa Homura
-    const juneState: GameState = { ...afterM01, year: 1, month: 6 };
-    const due2 = getDueMonthlyStoryNode(juneState);
+    // Move to Year 1 Nov -> M02 triggers and unlocks R03 Kurosawa Homura
+    const novState: GameState = { ...afterM01, year: 1, month: 11 };
+    const due2 = getDueMonthlyStoryNode(novState);
     expect(due2?.id).toBe('m02_homura_reunion');
-    const { state: afterM02 } = completeStoryNode(juneState, 'm02_homura_reunion', 'normal');
+    const { state: afterM02 } = completeStoryNode(novState, 'm02_homura_reunion', 'normal');
     expect(afterM02.storyState.unlockedRivalIds).toContain('r03_kurosawa');
   });
 
@@ -118,41 +118,44 @@ describe('v1.8 Main Storyline & Lifelong Rivals', () => {
     delete (legacy as unknown as Record<string, unknown>).storyState;
 
     const migrated = migrateStoryState(legacy);
-    // Past nodes (Y1 Apr/Jun/Sep/Jan + Y2 May/Jun/Aug = 7 nodes) are archived
-    expect(migrated.completedNodeIds.length).toBe(7);
+    // Past nodes in Year 1 (Y1 Sep/Nov/Dec/Jan = 4 nodes) are archived
+    expect(migrated.completedNodeIds.length).toBe(4);
     expect(migrated.nodeOutcomes['m01_sakura_oath']).toBe('archived');
     expect(migrated.unlockedRivalIds).toContain('r01_amagi');
-    expect(migrated.unlockedRivalIds).toContain('r02_shiratori');
     expect(migrated.unlockedRivalIds).toContain('r03_kurosawa');
     expect(migrated.unlockedRivalIds).toContain('r04_mikage');
 
-    // Upcoming node Y2 Oct (M08) is NOT archived and will trigger cleanly
+    // Upcoming node Y2 May (M05) is NOT archived and will trigger cleanly
     const upgraded: GameState = { ...legacy, storyState: migrated };
     expect(getDueMonthlyStoryNode(upgraded)).toBeNull();
-    const octState: GameState = { ...upgraded, year: 2, month: 10 };
-    expect(getDueMonthlyStoryNode(octState)?.id).toBe('m08_autumn_captain');
+    const mayState: GameState = { ...upgraded, year: 2, month: 5 };
+    expect(getDueMonthlyStoryNode(mayState)?.id).toBe('m05_ice_pitcher');
 
     const summary = getStoryProgressSummary(upgraded);
-    expect(summary.completedCount).toBe(7);
+    expect(summary.completedCount).toBe(4);
     expect(summary.totalCount).toBe(12);
-    expect(summary.nextNode?.id).toBe('m08_autumn_captain');
+    expect(summary.nextNode?.id).toBe('m05_ice_pitcher');
   });
 
-  it('makes R03 (summer_dragon) and spring_kurogane reachable in Koshien semifinals and aligns ace names', () => {
+  it('makes R03 (summer_dragon) and spring_kurogane reachable in 32-team semifinals and aligns ace names', () => {
     expect(RIVAL_MAP['summer_dragon'].aceName).toBe('黑泽 焰');
     expect(RIVAL_MAP['summer_emperor'].aceName).toBe('天城 凛');
 
     const st = makeTestState();
     st.activeBracket = createKoshienBracket(st, 'summer');
+    advanceKoshienBracket(st, true, 5, 1); // R1 -> R2
+    advanceKoshienBracket(st, true, 5, 1); // R2 -> R3 QF
     expect(getCurrentKoshienRival(st.activeBracket)?.rival.id).toBe('summer_sun');
-    advanceKoshienBracket(st, true, 5, 1);
+    advanceKoshienBracket(st, true, 5, 1); // R3 -> R4 SF
     expect(getCurrentKoshienRival(st.activeBracket)?.rival.id).toBe('summer_dragon');
-    advanceKoshienBracket(st, true, 6, 4);
+    advanceKoshienBracket(st, true, 6, 4); // R4 -> R5 Finals
     expect(getCurrentKoshienRival(st.activeBracket)?.rival.id).toBe('summer_emperor');
 
     const spState = makeTestState();
     spState.activeBracket = createKoshienBracket(spState, 'spring');
-    advanceKoshienBracket(spState, true, 4, 2);
+    advanceKoshienBracket(spState, true, 4, 2); // R1 -> R2
+    advanceKoshienBracket(spState, true, 4, 2); // R2 -> R3
+    advanceKoshienBracket(spState, true, 4, 2); // R3 -> R4 SF
     expect(getCurrentKoshienRival(spState.activeBracket)?.rival.id).toBe('spring_kurogane');
   });
 
@@ -231,7 +234,7 @@ describe('v1.8 Main Storyline & Lifelong Rivals', () => {
     while (st.roster.length < MAX_ROSTER_SIZE - 1) {
       st.roster.push({ ...st.roster[1], id: `filler_${st.roster.length}`, isProtagonist: false, isStartingPitcher: false });
     }
-    st.month = 3;
+    st.month = 8;
     st.year = 1;
     advanceOneMonth(st);
     expect(st.roster.length).toBe(MAX_ROSTER_SIZE);

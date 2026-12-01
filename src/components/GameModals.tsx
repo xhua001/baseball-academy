@@ -39,6 +39,18 @@ import { getCurrentKoshienRival, getTournamentForMonth } from '../engine/seasonE
 import { SaveSlotId, SaveSlotMeta } from '../engine/saveManager';
 import { PlayerGallery } from './PlayerGallery';
 import { FieldLineupBoard } from './FieldLineupBoard';
+import { PITCH_ARSENAL } from '../data/pitches';
+import { BREAKTHROUGH_MAP } from '../data/breakthroughs';
+import {
+  MAX_STAR,
+  claimBreakthroughReward,
+  forgeUpgradeEquipment,
+  getEquipmentMaxStarPerk,
+  getEquipmentStars,
+  getTraitStars,
+  learnOrUpgradePitch,
+  syncPlayerBreakthroughProgress,
+} from '../engine/depthProgressionEngine';
 import { ALL_POINT_TYPES, POINT_TYPE_META } from './PointsGuideModal';
 import { ScheduleBoard } from './ScheduleModal';
 import {
@@ -251,7 +263,7 @@ export const RosterModal: React.FC<{
   const [selectedId, setSelectedId] = useState(state.roster[0]?.id || '');
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'detail' | 'lineup'>(initialViewMode);
-  const [subTab, setSubTab] = useState<'train' | 'food' | 'equip' | 'trait'>('train');
+  const [subTab, setSubTab] = useState<'train' | 'food' | 'equip' | 'trait' | 'pitches' | 'breakthrough'>('train');
   const player = state.roster.find((p) => p.id === selectedId) || state.roster[0];
 
   const eff = player ? getEffectiveStats(player) : null;
@@ -324,7 +336,7 @@ export const RosterModal: React.FC<{
 
         {viewMode === 'lineup' ? (
           <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <FieldLineupBoard roster={state.roster} onUpdateRoster={onUpdateRoster} />
+            <FieldLineupBoard roster={state.roster} state={state} onUpdateRoster={onUpdateRoster} />
           </div>
         ) : (
         <div className="modal-body roster-body">
@@ -508,9 +520,19 @@ export const RosterModal: React.FC<{
                   <div style={{ fontSize: 11, color: '#6d28d9', marginTop: 4 }}>
                     特技：
                     {player.traits.length > 0
-                      ? player.traits.map((tid) => `【${TRAITS.find((t) => t.id === tid)?.name || tid}】`).join('')
+                      ? player.traits
+                          .map((tid) => `【${TRAITS.find((t) => t.id === tid)?.name || tid} ★${getTraitStars(player, tid)}】`)
+                          .join('')
                       : '暂无'}
                   </div>
+                  {player.positionAptitudes && (
+                    <div style={{ fontSize: 11, color: '#0f766e', marginTop: 2 }}>
+                      适任守位：
+                      {Object.entries(player.positionAptitudes)
+                        .map(([pos, g]) => `${pos}(${g})`)
+                        .join(' · ')}
+                    </div>
+                  )}
                 </div>
                 <CampusLook gender={player.gender} appearance={player.appearance} isSSR={player.isEasterEggSSR} size={54} />
               </div>
@@ -523,10 +545,18 @@ export const RosterModal: React.FC<{
                   🍱 食饮补给 ({Object.values(state.inventoryConsumables || {}).reduce((a, b) => a + b, 0)})
                 </button>
                 <button className={`tab-btn ${subTab === 'equip' ? 'active' : ''}`} onClick={() => setSubTab('equip')}>
-                  🧢 装备商店 (¥{state.funds})
+                  🧢 装备/叠星 (🪨{state.forgeMaterials ?? 0})
                 </button>
                 <button className={`tab-btn ${subTab === 'trait' ? 'active' : ''}`} onClick={() => setSubTab('trait')}>
-                  📖 特技秘籍
+                  📖 特技叠星
+                </button>
+                {(player.position === 'P' || player.isTwoWay) && (
+                  <button className={`tab-btn ${subTab === 'pitches' ? 'active' : ''}`} onClick={() => setSubTab('pitches')}>
+                    🌀 变化球库 ({(player.pitches ?? []).length}/3)
+                  </button>
+                )}
+                <button className={`tab-btn ${subTab === 'breakthrough' ? 'active' : ''}`} onClick={() => setSubTab('breakthrough')}>
+                  ⚡ 觉醒突破
                 </button>
               </div>
 
@@ -708,20 +738,60 @@ export const RosterModal: React.FC<{
                   {EQUIPMENTS.filter((e) => e.cost > 0 || state.inventoryEquipment.includes(e.id)).map((eq) => {
                     const equipped = player.equipmentIds.includes(eq.id);
                     const owned = state.inventoryEquipment.includes(eq.id);
+                    const stars = getEquipmentStars(state, eq.id);
+                    const isMax = stars >= MAX_STAR;
+                    const perk = getEquipmentMaxStarPerk(eq.id);
                     return (
-                      <div key={eq.id} className="item-card">
+                      <div key={eq.id} className={`item-card ${isMax ? 'ssr' : ''}`}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800 }}>
-                          <span>{eq.name}</span>
-                          <span style={{ color: '#d97706' }}>{owned ? '已拥有' : `¥${eq.cost}`}</span>
+                          <span>
+                            {eq.name}{' '}
+                            {stars > 0 && (
+                              <span style={{ color: '#d97706', fontSize: 11 }}>
+                                {'★'.repeat(stars)}
+                                {'☆'.repeat(MAX_STAR - stars)}
+                              </span>
+                            )}
+                          </span>
+                          <span style={{ color: '#d97706' }}>{eq.cost > 0 ? `¥${eq.cost}` : '传家宝'}</span>
                         </div>
                         <div style={{ fontSize: 11, color: '#475569' }}>{eq.description}</div>
-                        <button
-                          className="btn btn-sm btn-green"
-                          disabled={equipped || (!owned && state.funds < eq.cost)}
-                          onClick={() => onBuyEquip(player.id, eq.id)}
-                        >
-                          {equipped ? '已装备' : owned ? '免费装备' : '购买并装备'}
-                        </button>
+                        {isMax && (
+                          <div style={{ fontSize: 10.5, color: '#b45309', fontWeight: 800 }}>
+                            ✨ {perk.label}
+                          </div>
+                        )}
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <button
+                            className="btn btn-sm btn-green"
+                            disabled={
+                              (equipped && (isMax || eq.cost <= 0 || state.funds < eq.cost)) ||
+                              (!owned && state.funds < eq.cost)
+                            }
+                            onClick={() => onBuyEquip(player.id, eq.id)}
+                          >
+                            {!owned
+                              ? '购买并装备'
+                              : !equipped
+                                ? '免费装备'
+                                : isMax
+                                  ? '已满 ★5'
+                                  : `购买叠星→★${stars + 1}`}
+                          </button>
+                          {owned && !isMax && (
+                            <button
+                              className="btn btn-sm btn-gold"
+                              onClick={() => {
+                                const res = forgeUpgradeEquipment(state, eq.id);
+                                onUpdateRoster?.();
+                                if (res.summary) onNotify?.(res.summary);
+                                else if (res.error) onNotify?.(res.error);
+                              }}
+                            >
+                              🔨 锻造升星 (🪨{stars} + ¥{200 * stars})
+                            </button>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -733,20 +803,13 @@ export const RosterModal: React.FC<{
                   {TRAITS.filter((t) => t.costPoints > 0)
                     .slice()
                     .sort((a, b) => {
-                      const aScore = player.traits.includes(a.id)
-                        ? 2
-                        : recTraits[a.id]
-                          ? 0
-                          : 1;
-                      const bScore = player.traits.includes(b.id)
-                        ? 2
-                        : recTraits[b.id]
-                          ? 0
-                          : 1;
-                      return aScore - bScore;
+                      const aMax = getTraitStars(player, a.id) >= MAX_STAR ? 2 : recTraits[a.id] ? 0 : 1;
+                      const bMax = getTraitStars(player, b.id) >= MAX_STAR ? 2 : recTraits[b.id] ? 0 : 1;
+                      return aMax - bMax;
                     })
                     .map((t) => {
-                      const has = player.traits.includes(t.id);
+                      const stars = getTraitStars(player, t.id);
+                      const isMax = stars >= MAX_STAR;
                       const recReason = recTraits[t.id];
                       const ptMeta = POINT_TYPE_META[t.pointType];
                       const havePts = state.points[t.pointType];
@@ -754,7 +817,7 @@ export const RosterModal: React.FC<{
                       return (
                         <div
                           key={t.id}
-                          className={`item-card ${!has && recReason ? 'trait-card--recommended' : ''}`}
+                          className={`item-card ${stars === 0 && recReason ? 'trait-card--recommended' : ''}`}
                         >
                           <div
                             style={{
@@ -765,9 +828,17 @@ export const RosterModal: React.FC<{
                               alignItems: 'center',
                             }}
                           >
-                            <span>{t.name}</span>
+                            <span>
+                              {t.name}{' '}
+                              {stars > 0 && (
+                                <span style={{ color: '#d97706', fontSize: 11 }}>
+                                  {'★'.repeat(stars)}
+                                  {'☆'.repeat(MAX_STAR - stars)}
+                                </span>
+                              )}
+                            </span>
                             <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                              {!has && recReason && (
+                              {stars === 0 && recReason && (
                                 <span className="train-rec-badge">★ 契合推荐</span>
                               )}
                               <span className={`badge badge-${t.rarity.toLowerCase()}`}>
@@ -775,10 +846,12 @@ export const RosterModal: React.FC<{
                               </span>
                             </div>
                           </div>
-                          {!has && recReason && (
+                          {stars === 0 && recReason && (
                             <div className="train-rec-reason">{recReason}</div>
                           )}
-                          <div style={{ fontSize: 11, color: '#475569' }}>{t.description}</div>
+                          <div style={{ fontSize: 11, color: '#475569' }}>
+                            {t.description}（可重复学习叠星至 ★5，每星威力 +25%）
+                          </div>
                           <div className="trait-cost-row">
                             <span
                               className="trait-cost-pill"
@@ -790,7 +863,7 @@ export const RosterModal: React.FC<{
                             >
                               {ptMeta.icon} 需 {ptMeta.name} {t.costPoints}
                             </span>
-                            {!has && (
+                            {!isMax && (
                               <span
                                 style={{
                                   fontSize: 10.5,
@@ -802,23 +875,108 @@ export const RosterModal: React.FC<{
                               </span>
                             )}
                           </div>
-                          {!has && deficit > 0 && (
-                            <div style={{ fontSize: 10, color: '#64748b' }}>
-                              💡 {ptMeta.quickTip}
-                            </div>
-                          )}
                           <button
                             className="btn btn-sm btn-primary"
-                            disabled={has || deficit > 0}
+                            disabled={isMax || deficit > 0}
                             onClick={() => onLearnTrait(player.id, t.id)}
                           >
-                            {has
-                              ? '已掌握'
-                              : `学习（消耗 ${ptMeta.icon}${t.costPoints} ${ptMeta.short}）`}
+                            {isMax
+                              ? '已满 ★5 巅峰'
+                              : stars > 0
+                                ? `重复叠星 → ★${stars + 1}（${ptMeta.icon}${t.costPoints}）`
+                                : `学习（消耗 ${ptMeta.icon}${t.costPoints} ${ptMeta.short}）`}
                           </button>
                         </div>
                       );
                     })}
+                </div>
+              )}
+
+              {subTab === 'pitches' && (
+                <div className="grid-cards">
+                  {PITCH_ARSENAL.map((pitch) => {
+                    const owned = (player.pitches ?? []).find((p) => p.pitchId === pitch.id);
+                    const lv = owned?.level ?? 0;
+                    const isMax = lv >= 5;
+                    const nextLv = lv + 1;
+                    const ptCost = Math.round(pitch.costPoints * (0.75 + nextLv * 0.25));
+                    const fundsCost = Math.round(pitch.costFunds * (0.7 + nextLv * 0.3));
+                    return (
+                      <div key={pitch.id} className={`item-card ${pitch.isLegendary ? 'ssr' : ''}`}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800 }}>
+                          <span>
+                            {pitch.icon} {pitch.name}
+                          </span>
+                          <span style={{ color: '#2563eb' }}>
+                            {lv > 0 ? `Lv.${lv}/5` : '未习得'}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 11, color: '#475569' }}>{pitch.description}</div>
+                        <button
+                          className="btn btn-sm btn-primary"
+                          disabled={
+                            isMax ||
+                            (!owned && (player.pitches ?? []).length >= 3) ||
+                            state.points.pitching < ptCost ||
+                            state.funds < fundsCost
+                          }
+                          onClick={() => {
+                            const res = learnOrUpgradePitch(state, player.id, pitch.id);
+                            onUpdateRoster?.();
+                            if (res.summary) onNotify?.(res.summary);
+                            else if (res.error) onNotify?.(res.error);
+                          }}
+                        >
+                          {isMax
+                            ? '已满 Lv.5'
+                            : lv > 0
+                              ? `升级 Lv.${nextLv} (⚾${ptCost} + ¥${fundsCost})`
+                              : `习得 (⚾${ptCost} + ¥${fundsCost})`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {subTab === 'breakthrough' && (
+                <div className="grid-cards">
+                  {(() => {
+                    syncPlayerBreakthroughProgress(player);
+                    return (player.breakthroughs ?? []).map((bt) => {
+                      const def = BREAKTHROUGH_MAP[bt.id];
+                      if (!def) return null;
+                      const ready = bt.progress >= def.target && !bt.claimed;
+                      return (
+                        <div key={bt.id} className={`item-card ${ready ? 'ssr' : ''}`}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800 }}>
+                            <span>
+                              ⚡ 第{def.tier}阶 · {def.title}
+                            </span>
+                            <span style={{ color: bt.claimed ? '#16a34a' : '#d97706' }}>
+                              {bt.claimed ? '✅ 已突破' : `${Math.min(bt.progress, def.target)}/${def.target}`}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 11.5, color: '#334155' }}>{def.description}</div>
+                          <div style={{ fontSize: 11, color: '#0f766e', fontWeight: 700 }}>
+                            奖励：{def.rewardText}
+                          </div>
+                          <button
+                            className={`btn btn-sm ${ready ? 'btn-gold' : 'btn-light'}`}
+                            disabled={!ready}
+                            onClick={() => {
+                              const res = claimBreakthroughReward(state, player.id, bt.id);
+                              onUpdateRoster?.();
+                              if (res.summary) onNotify?.(res.summary);
+                              else if (res.error) onNotify?.(res.error);
+                            }}
+                          >
+                            {bt.claimed ? '已领取' : ready ? '⚡ 立即觉醒突破！' : '条件未达成'}
+                          </button>
+                        </div>
+                      );
+                    });
+                  })()}
                 </div>
               )}
             </div>
@@ -1174,7 +1332,7 @@ export const MatchSelectModal: React.FC<{
               onNotify={onNotify}
             />
           ) : (
-            <FieldLineupBoard roster={state.roster} onUpdateRoster={onUpdateRoster} />
+            <FieldLineupBoard roster={state.roster} state={state} onUpdateRoster={onUpdateRoster} />
           )}
         </div>
       </div>

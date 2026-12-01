@@ -84,6 +84,14 @@ import { PostMatchRecruitModal } from './components/PostMatchRecruitModal';
 import { ManagementModal } from './components/ManagementModal';
 import { StoryDialogModal } from './components/StoryDialogModal';
 import { StoryLogModal } from './components/StoryLogModal';
+import { TrainingCampModal } from './components/TrainingCampModal';
+import {
+  acquireOrUpgradeEquipmentStar,
+  applyLineupPreset,
+  getCampKey,
+  getCampSeasonForMonth,
+  learnOrUpgradeTraitStar,
+} from './engine/depthProgressionEngine';
 import {
   BuildModal,
   ComboModal,
@@ -126,6 +134,7 @@ export const App: React.FC = () => {
     | 'bracket'
     | 'management'
     | 'story_log'
+    | 'camp'
   >(null);
   const [activeStoryModal, setActiveStoryModal] = useState<{
     node: StoryNodeDef;
@@ -735,12 +744,12 @@ export const App: React.FC = () => {
             });
           }
 
-          let toastMsg = `${finalMatch.playerWon ? '🏆 胜利' : '💪 完赛'}！资金 +¥${reward.fundsGain}，声望 +${reward.reputationGain}`;
+          let toastMsg = `${finalMatch.playerWon ? '🏆 胜利' : '💪 完赛'}！资金 +¥${reward.fundsGain}，声望 +${reward.reputationGain}${
+            reward.forgeMaterialsGain > 0 ? `，锻造素材 +${reward.forgeMaterialsGain}，练习赛经验+35%` : ''
+          }`;
 
-          if (
-            state.activeBracket &&
-            (finalMatch.tournament === 'spring' || finalMatch.tournament === 'summer')
-          ) {
+          const completedRoundBeforeAdvance = state.activeBracket?.currentRound;
+          if (state.activeBracket && finalMatch.tournament !== 'practice') {
             const kRes = advanceKoshienBracket(
               state,
               finalMatch.playerWon,
@@ -748,18 +757,25 @@ export const App: React.FC = () => {
               finalMatch.rivalScore
             );
             if (kRes.champion) {
-              toastMsg = `🏆🏆 恭喜夺得【${state.activeBracket.title}】总冠军！！`;
+              toastMsg = `🏆🏆 恭喜夺得【${state.activeBracket.title}】32强总冠军！！`;
             } else if (!kRes.finished) {
-              toastMsg = `🔥 甲子园晋级！赛后冰敷疲劳 -${kRes.fatigueRecovered}%，准备下一轮！`;
+              toastMsg = `🔥 ${state.activeBracket.title}晋级！赛后冰敷疲劳 -${kRes.fatigueRecovered}%，准备下一轮！`;
             } else {
-              toastMsg = `⚾ 甲子园止步${kRes.roundName}，资金 +¥${reward.fundsGain}`;
+              toastMsg = `⚾ 赛会止步${kRes.roundName}，资金 +¥${reward.fundsGain}`;
             }
             setOpenModal('bracket');
-          } else if (reward.newlyDefeatedPracticeRival) {
+          }
+
+          // v1.9: Recruitment ONLY triggers on major tournament wins (NEVER on practice matches!)
+          if (reward.canRecruitFromTournament) {
             const uniformId =
               state.roster.find((p) => p.isProtagonist)?.appearance.uniformId ||
               'classic_stripe';
-            const candidates = generateRecruitCandidatesForRival(finalMatch.rival, uniformId);
+            const candidates = generateRecruitCandidatesForRival(
+              finalMatch.rival,
+              uniformId,
+              completedRoundBeforeAdvance
+            );
             setPendingRecruit({ rival: finalMatch.rival, candidates });
           }
 
@@ -836,6 +852,23 @@ export const App: React.FC = () => {
             </span>
           </span>
           <span className="hud-pill">{WEATHER_ICON[state.weather]}</span>
+          {(() => {
+            const campSeason = getCampSeasonForMonth(state.month);
+            if (!campSeason) return null;
+            const campDone = (state.completedCampKeys ?? []).includes(
+              getCampKey(state.year, campSeason)
+            );
+            if (campDone) return null;
+            return (
+              <button
+                className="btn btn-sm btn-accent"
+                style={{ minHeight: 28, padding: '2px 9px' }}
+                onClick={() => setOpenModal('camp')}
+              >
+                {campSeason === 'winter' ? '❄️ 寒冬搜打撤合宿' : '🏖️ 盛夏搜打撤合宿'}
+              </button>
+            );
+          })()}
           <button
             className="btn btn-sm btn-light"
             style={{ minHeight: 28, padding: '2px 8px' }}
@@ -1254,27 +1287,31 @@ export const App: React.FC = () => {
             const p = state.roster.find((pl) => pl.id === playerId);
             if (!eq || !p) return;
             const owned = state.inventoryEquipment.includes(eqId);
-            if (!owned) {
-              if (state.funds < eq.cost) return;
+            const equipped = p.equipmentIds.includes(eqId);
+            if (!owned || equipped) {
+              if (eq.cost <= 0 || state.funds < eq.cost) return;
               state.funds -= eq.cost;
-              state.inventoryEquipment.push(eqId);
+              const res = acquireOrUpgradeEquipmentStar(state, eqId);
+              if (!equipped) p.equipmentIds.push(eqId);
+              audioEngine.playSfx('levelup');
+              setState({ ...state });
+              showToast(res.summary);
+              return;
             }
-            if (!p.equipmentIds.includes(eqId)) {
-              p.equipmentIds.push(eqId);
-            }
+            p.equipmentIds.push(eqId);
             audioEngine.playSfx('click');
             setState({ ...state });
-            showToast(`已为 ${p.name} 装备【${eq.name}】！`);
+            showToast(`已为 ${p.name} 免费装备【${eq.name}】！`);
           }}
           onLearnTrait={(playerId, traitId) => {
             const tr = TRAITS.find((t) => t.id === traitId);
             const p = state.roster.find((pl) => pl.id === playerId);
             if (!tr || !p || state.points[tr.pointType] < tr.costPoints) return;
             state.points[tr.pointType] -= tr.costPoints;
-            p.traits.push(tr.id);
+            const res = learnOrUpgradeTraitStar(p, tr.id);
             audioEngine.playSfx('levelup');
-            setState({ ...state });
-            showToast(`${p.name} 学会了特技【${tr.name}】！`);
+            setState({ ...state, roster: [...state.roster] });
+            showToast(`${p.name} ${res.summary}`);
           }}
           onUpdateRoster={() => setState({ ...state, roster: [...state.roster] })}
           onNotify={showToast}
@@ -1394,6 +1431,25 @@ export const App: React.FC = () => {
           onClose={() => setOpenModal(null)}
         />
       )}
+
+      {openModal === 'camp' && (() => {
+        const campSeason = getCampSeasonForMonth(state.month);
+        if (!campSeason) return null;
+        return (
+          <TrainingCampModal
+            state={state}
+            season={campSeason}
+            onComplete={(summary) => {
+              setOpenModal(null);
+              setState({ ...state, roster: [...state.roster] });
+              saveGameToSlot('auto', state);
+              setSaveSlots(listSaveSlots());
+              showToast(summary);
+            }}
+            onClose={() => setOpenModal(null)}
+          />
+        );
+      })()}
 
       {openModal === 'schedule' && (
         <ScheduleModal

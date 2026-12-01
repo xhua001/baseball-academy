@@ -35,16 +35,16 @@ const baseConfig = {
 };
 
 describe('v1.5.0 Koshien 3-Round, Multi-Period Schedule, 60-School Recruit & Fastball Cut-in', () => {
-  it('provides 48 practice + 12 official = 60 globally unique schools and ace names', () => {
+  it('provides 48 practice + 16 official = 64 globally unique schools and ace names', () => {
     expect(PRACTICE_RIVAL_COUNT).toBe(48);
-    expect(RIVAL_SCHOOLS.length).toBe(60);
+    expect(RIVAL_SCHOOLS.length).toBe(64);
 
     const ids = new Set(RIVAL_SCHOOLS.map((r) => r.id));
     const names = new Set(RIVAL_SCHOOLS.map((r) => r.name));
     const aces = new Set(RIVAL_SCHOOLS.map((r) => r.aceName));
-    expect(ids.size).toBe(60);
-    expect(names.size).toBe(60);
-    expect(aces.size).toBe(60);
+    expect(ids.size).toBe(64);
+    expect(names.size).toBe(64);
+    expect(aces.size).toBe(64);
   });
 
   it('supports booking up to 3 practice matches per normal month across early/mid/late without duplicates', () => {
@@ -60,49 +60,47 @@ describe('v1.5.0 Koshien 3-Round, Multi-Period Schedule, 60-School Recruit & Fas
     // Reject duplicate rival in another unplayed slot
     expect(schedulePracticeMatch(state, 1, 7, 'early', practice[0].id).ok).toBe(false);
 
-    // Reject Koshien months (May / Aug)
+    // Reject 32-team tournament months (Oct / Jan / May / Aug)
+    expect(schedulePracticeMatch(state, 1, 10, 'early', practice[3].id).ok).toBe(false);
+    expect(schedulePracticeMatch(state, 1, 1, 'mid', practice[3].id).ok).toBe(false);
     expect(schedulePracticeMatch(state, 1, 5, 'early', practice[3].id).ok).toBe(false);
     expect(schedulePracticeMatch(state, 1, 8, 'mid', practice[3].id).ok).toBe(false);
-
-    // Allow October early & late while blocking October mid (National Day)
-    expect(schedulePracticeMatch(state, 1, 10, 'mid', practice[3].id).ok).toBe(false);
-    expect(schedulePracticeMatch(state, 1, 10, 'early', practice[3].id).ok).toBe(true);
-    expect(schedulePracticeMatch(state, 1, 10, 'late', practice[4].id).ok).toBe(true);
   });
 
-  it('runs a 3-round Koshien bracket in May with inter-round fatigue recovery and championship trophy', () => {
+  it('runs a 5-round 32-team tournament bracket in May with inter-round fatigue recovery and championship trophy', () => {
     const state = createNewGameState('青空棒球学院', baseConfig);
-    expect(state.month).toBe(4);
-    advanceOneMonth(state); // -> May (Spring Koshien)
+    expect(state.month).toBe(9);
+    state.month = 4;
+    advanceOneMonth(state); // -> May (Spring Koshien 32-team)
 
     expect(state.month).toBe(5);
     expect(state.activeBracket).not.toBeNull();
-    expect(state.activeBracket?.nodes.length).toBe(7);
+    expect(state.activeBracket?.nodes.length).toBe(31);
     expect(getCurrentKoshienRival(state.activeBracket!)?.rival).toBeTruthy();
 
-    // Give roster fatigue to verify inter-round recovery
     state.roster[0].fatigue = 40;
     const r1 = advanceKoshienBracket(state, true, 5, 2);
     expect(r1.finished).toBe(false);
-    expect(r1.fatigueRecovered).toBeGreaterThanOrEqual(12);
+    expect(r1.fatigueRecovered).toBeGreaterThanOrEqual(15);
     expect(state.roster[0].fatigue).toBeLessThan(40);
     expect(state.activeBracket?.currentRound).toBe(2);
 
-    const r2 = advanceKoshienBracket(state, true, 4, 1);
-    expect(r2.finished).toBe(false);
-    expect(state.activeBracket?.currentRound).toBe(3);
+    expect(advanceKoshienBracket(state, true, 4, 1).finished).toBe(false);
+    expect(advanceKoshienBracket(state, true, 4, 2).finished).toBe(false);
+    expect(advanceKoshienBracket(state, true, 5, 3).finished).toBe(false);
 
     const trophiesBefore = state.trophies.length;
-    const r3 = advanceKoshienBracket(state, true, 6, 3);
-    expect(r3.finished).toBe(true);
-    expect(r3.champion).toBe(true);
+    const r5 = advanceKoshienBracket(state, true, 6, 3);
+    expect(r5.finished).toBe(true);
+    expect(r5.champion).toBe(true);
     expect(state.activeBracket?.status).toBe('champion');
     expect(state.trophies.length).toBe(trophiesBefore + 1);
     expect(state.matchThisMonthDone).toBe(true);
   });
 
-  it('eliminates player immediately on a Koshien loss', () => {
+  it('eliminates player immediately on a tournament loss', () => {
     const state = createNewGameState('青空棒球学院', baseConfig);
+    state.month = 4;
     advanceOneMonth(state); // -> May
     const loss = advanceKoshienBracket(state, false, 1, 4);
     expect(loss.finished).toBe(true);

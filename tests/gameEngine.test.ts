@@ -169,7 +169,7 @@ describe('3-Year (36-Month) High School Season Loop & 4 Annual Events', () => {
       for (const ev of events) {
         if (ev.type === 'sports_meet') sawSportsMeet = true;
         if (ev.type === 'exam') sawExam = true;
-        if (ev.type === 'tournament_invite' && ev.title.includes('国庆赛会')) {
+        if (ev.type === 'tournament_invite' && ev.title.includes('国庆')) {
           sawNationalDayInvite = true;
         }
       }

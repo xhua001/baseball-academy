@@ -18,10 +18,10 @@ import {
 import { grantPlayerExp } from './progressionEngine';
 
 /**
- * Convert academic (year, month) where April is month 0 of a year into linear index 0..35.
+ * Convert academic (year, month) where September is month 0 of a year into linear index 0..35.
  */
 export function getAcademicMonthIndex(year: 1 | 2 | 3, month: number): number {
-  const offsetInYear = month >= 4 ? month - 4 : month + 8;
+  const offsetInYear = month >= 9 ? month - 9 : month + 3;
   return (year - 1) * 12 + offsetInYear;
 }
 

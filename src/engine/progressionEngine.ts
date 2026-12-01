@@ -1,6 +1,7 @@
 import { GameState, Player, PlayerStats, Rarity } from './types';
 import { CONSUMABLE_MAP } from '../data/consumables';
 import { TRAITS } from '../data/traits';
+import { learnOrUpgradeTraitStar } from './depthProgressionEngine';
 
 export const MAX_PLAYER_LEVEL = 30;
 
@@ -16,9 +17,10 @@ export function getGrowthPointsForRarity(rarity: Rarity): number {
 
 export function getStatCapsForPlayer(player: Player): { statCap: number; velCap: number } {
   const isSSR = player.rarity === 'SSR' || player.isEasterEggSSR;
+  const bonus = player.statCapBonus ?? 0;
   return {
-    statCap: isSSR ? 110 : 99,
-    velCap: player.isEasterEggSSR ? 168 : isSSR ? 165 : 160,
+    statCap: (isSSR ? 110 : 99) + bonus,
+    velCap: (player.isEasterEggSSR ? 168 : isSSR ? 165 : 160) + Math.min(3, Math.floor(bonus / 2)),
   };
 }
 
@@ -207,27 +209,19 @@ export function useConsumableOnPlayer(
     parts.push(`疲劳 ${def.fatigueDelta}%`);
   }
 
-  // 4. Trait Grant (with automatic compensation if already owned)
+  // 4. Trait Grant (with automatic ★1->★5 star stacking!)
   if (def.grantTraitId) {
-    const trDef = TRAITS.find((t) => t.id === def.grantTraitId);
-    if (!player.traits.includes(def.grantTraitId)) {
-      player.traits.push(def.grantTraitId);
-      parts.push(`习得特技【${trDef?.name ?? def.grantTraitId}】`);
-    } else {
-      let extraStatNote = '';
-      if (def.statBoost) {
-        const primaryKey = Object.keys(def.statBoost)[0] as keyof PlayerStats | undefined;
-        if (primaryKey) {
-          const cap = primaryKey === 'velocity' ? velCap : primaryKey === 'study' ? 100 : statCap;
-          player.stats[primaryKey] = Math.min(cap, player.stats[primaryKey] + 1);
-          extraStatNote = '额外主属性 +1、';
-        }
+    const alreadyHad = player.traits.includes(def.grantTraitId);
+    const res = learnOrUpgradeTraitStar(player, def.grantTraitId);
+    if (alreadyHad && def.statBoost) {
+      const primaryKey = Object.keys(def.statBoost)[0] as keyof PlayerStats | undefined;
+      if (primaryKey) {
+        const cap = primaryKey === 'velocity' ? velCap : primaryKey === 'study' ? 100 : statCap;
+        player.stats[primaryKey] = Math.min(cap, player.stats[primaryKey] + 1);
       }
-      const expRes = grantPlayerExp(player, 50);
-      parts.push(
-        `已掌握【${trDef?.name ?? def.grantTraitId}】，转化为${extraStatNote}+50 EXP${expRes.levelsGained > 0 ? `（升 ${expRes.levelsGained} 级！）` : ''}`
-      );
+      grantPlayerExp(player, 50);
     }
+    parts.push(res.summary);
   }
 
   // 5. Direct EXP Gain

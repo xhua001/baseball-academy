@@ -37,7 +37,7 @@ export const PostMatchRecruitModal: React.FC<Props> = ({
           style={{ background: 'linear-gradient(90deg, #b45309, #eab308)' }}
         >
           <h2>
-            🌟 赛后招揽 · 击败【{rival.name}】后挑选 1 名核心球员加盟！
+            🏆 大赛星探招揽 · 击败【{rival.name}】后挑选 1 名名门强援加盟！
           </h2>
           <button className="btn btn-sm btn-light" onClick={onSkip}>
             暂不招揽
@@ -84,9 +84,17 @@ export const PostMatchRecruitModal: React.FC<Props> = ({
                         </span>
                       </div>
                       <div style={{ fontSize: 11, color: '#475569', marginTop: 2 }}>
-                        高{cand.grade} · 守位 <b>{cand.position}</b>
+                        高{cand.grade} · 守位 <b>{cand.position}(S)</b>
                         {cand.isTwoWay ? ' · 双刀流' : ''}
                       </div>
+                      {cand.positionAptitudes && (
+                        <div style={{ fontSize: 10, color: '#0f766e', marginTop: 2 }}>
+                          适任：
+                          {Object.entries(cand.positionAptitudes)
+                            .map(([pos, g]) => `${pos}(${g})`)
+                            .join(' ')}
+                        </div>
+                      )}
                     </div>
                   </div>
 

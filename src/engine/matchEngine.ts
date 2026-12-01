@@ -15,6 +15,10 @@ import {
   computeMonthlySponsorSummary,
 } from './managementEngine';
 import { addConsumableToInventory, grantPlayerExp } from './progressionEngine';
+import {
+  incrementMatchChemistry,
+  syncPlayerBreakthroughProgress,
+} from './depthProgressionEngine';
 import { CONSUMABLE_MAP, rollPostMatchConsumables } from '../data/consumables';
 import { MANAGER_MAP } from '../data/managers';
 
@@ -775,6 +779,8 @@ export function applyMatchRewards(
   reputationGain: number;
   pointsGain: Partial<Record<TrainingPointType, number>>;
   newlyDefeatedPracticeRival: boolean;
+  canRecruitFromTournament: boolean;
+  forgeMaterialsGain: number;
   droppedConsumables: string[];
 } {
   const bonuses = getManagerPassiveBonuses(state);
@@ -801,6 +807,9 @@ export function applyMatchRewards(
   }
 
   let newlyDefeatedPracticeRival = false;
+  let forgeMaterialsGain = 0;
+  const canRecruitFromTournament = match.tournament !== 'practice' && match.playerWon;
+
   if (match.tournament === 'practice') {
     const slot =
       playedPeriod ||
@@ -812,15 +821,14 @@ export function applyMatchRewards(
       state.completedPeriodsThisMonth.push(slot);
     }
     state.matchThisMonthDone = state.completedPeriodsThisMonth.length >= 3;
-    if (match.playerWon && !state.defeatedPracticeRivalIds.includes(match.rival.id)) {
-      state.defeatedPracticeRivalIds.push(match.rival.id);
-      newlyDefeatedPracticeRival = true;
+    if (match.playerWon) {
+      forgeMaterialsGain = match.rival.teamRating >= 68 ? 2 : 1;
+      state.forgeMaterials = (state.forgeMaterials ?? 0) + forgeMaterialsGain;
+      if (!state.defeatedPracticeRivalIds.includes(match.rival.id)) {
+        state.defeatedPracticeRivalIds.push(match.rival.id);
+        newlyDefeatedPracticeRival = true;
+      }
     }
-  } else if (match.tournament === 'national_day') {
-    if (!state.completedPeriodsThisMonth.includes('mid')) {
-      state.completedPeriodsThisMonth.push('mid');
-    }
-    state.matchThisMonthDone = state.completedPeriodsThisMonth.length >= 3;
   } else if (!state.activeBracket) {
     state.matchThisMonthDone = true;
   }
@@ -834,16 +842,19 @@ export function applyMatchRewards(
     }
   }
 
-  // Player fatigue, morale & EXP update
+  // Player fatigue, morale, EXP (+35% on practice matches), chemistry & breakthroughs
+  const practiceExpMult = match.tournament === 'practice' && match.playerWon ? 1.35 : 1.0;
   for (const p of state.roster) {
     if (p.battingOrder !== null || p.isStartingPitcher) {
       p.fatigue = Math.min(100, p.fatigue + (match.playerWon ? 10 : 14));
       p.morale = Math.min(100, Math.max(30, p.morale + (match.playerWon ? 8 : -5)));
-      grantPlayerExp(p, match.playerWon ? 75 : 45);
+      grantPlayerExp(p, Math.round((match.playerWon ? 75 : 45) * practiceExpMult));
+      syncPlayerBreakthroughProgress(p, true);
     } else {
-      grantPlayerExp(p, match.playerWon ? 25 : 15);
+      grantPlayerExp(p, Math.round((match.playerWon ? 25 : 15) * practiceExpMult));
     }
   }
+  incrementMatchChemistry(state);
 
   // Post-match food & drink drops
   const droppedConsumables = rollPostMatchConsumables(
@@ -861,16 +872,16 @@ export function applyMatchRewards(
     addSponsorSatisfaction(state, match.tournament === 'practice' ? 12 : 22);
   }
 
-  // Trophy for winning single-match official tournaments (Koshien 3-round awards trophy on Finals win)
+  // Trophy for winning single-match official tournaments (32-team bracket awards trophy on Finals win)
   const isKoshienManaged =
-    Boolean(state.activeBracket) &&
-    (match.tournament === 'spring' || match.tournament === 'summer');
+    Boolean(state.activeBracket) && match.tournament !== 'practice';
   if (match.playerWon && match.tournament !== 'practice' && !isKoshienManaged) {
     const labelMap: Record<MatchTournamentType, string> = {
       practice: '练习赛',
       spring: '春季甲子园',
       summer: '夏季全国甲子园',
       national_day: '10月国庆赛会',
+      new_year: '1月新年全国杯',
     };
     state.championshipsCount += 1;
     state.trophies.push({
@@ -884,12 +895,21 @@ export function applyMatchRewards(
     droppedConsumables.length > 0
       ? ` 获得食饮：${droppedConsumables.map((id) => CONSUMABLE_MAP[id]?.name || id).join('、')}`
       : '';
+  const forgeNote = forgeMaterialsGain > 0 ? ` 锻造素材 +${forgeMaterialsGain}` : '';
   state.newsTicker.unshift(
     match.playerWon
-      ? `🏆 ${match.roundName}捷报：本校 ${match.playerScore}:${match.rivalScore} 战胜 ${match.rival.name}！${dropNote}`
+      ? `🏆 ${match.roundName}捷报：本校 ${match.playerScore}:${match.rivalScore} 战胜 ${match.rival.name}！${forgeNote}${dropNote}`
       : `⚾ ${match.roundName}战报：本校 ${match.playerScore}:${match.rivalScore} 惜败 ${match.rival.name}，全队斗志更盛！`
   );
   if (state.newsTicker.length > 12) state.newsTicker.length = 12;
 
-  return { fundsGain, reputationGain, pointsGain, newlyDefeatedPracticeRival, droppedConsumables };
+  return {
+    fundsGain,
+    reputationGain,
+    pointsGain,
+    newlyDefeatedPracticeRival,
+    canRecruitFromTournament,
+    forgeMaterialsGain,
+    droppedConsumables,
+  };
 }

@@ -73,6 +73,11 @@ export interface Player {
   fatigue: number; // 0..100
   morale: number; // 0..100
   traits: string[]; // trait IDs
+  traitStars?: Record<string, number>; // 1..5 stars per trait
+  positionAptitudes?: Partial<Record<Position, 'S' | 'A' | 'B'>>;
+  pitches?: { pitchId: string; level: number }[];
+  breakthroughs?: { id: string; progress: number; claimed: boolean }[];
+  statCapBonus?: number; // permanent cap bonus from breakthroughs
   equipmentIds: string[];
   suspendedMonths: number; // 挂科禁赛月数
   battingOrder: number | null; // 1..9 or null (bench)
@@ -181,7 +186,7 @@ export interface RivalSchoolDef {
   id: string;
   name: string;
   region: string;
-  tier: 'practice' | 'spring' | 'summer' | 'national_day';
+  tier: 'practice' | 'spring' | 'summer' | 'national_day' | 'new_year';
   difficulty: number; // 1..10
   style: string;
   aceName: string;
@@ -222,7 +227,8 @@ export type MatchTournamentType =
   | 'practice'
   | 'spring'
   | 'summer'
-  | 'national_day';
+  | 'national_day'
+  | 'new_year';
 
 export type MatchTactic =
   | 'power_swing'
@@ -315,29 +321,67 @@ export interface ScheduledMatch {
   triggered?: boolean;
 }
 
+export type MajorTournamentType = 'national_day' | 'new_year' | 'spring' | 'summer';
+
 export interface BracketMatchNode {
   id: string;
-  round: 1 | 2 | 3; // 1=八强, 2=半决赛, 3=决赛
-  slotIndex: number; // 0..3 for R1, 0..1 for R2, 0 for R3
+  round: 1 | 2 | 3 | 4 | 5; // 1=32强, 2=16强, 3=8强, 4=半决赛, 5=总决赛
+  slotIndex: number; // 0..15 for R1, 0..7 for R2, 0..3 for R3, 0..1 for R4, 0 for R5
   homeName: string;
   awayName: string;
+  homeRivalId?: string;
+  awayRivalId?: string;
   rivalId?: string;
   homeScore?: number;
   awayScore?: number;
   winnerName?: string;
+  winnerRivalId?: string;
   isPlayerMatch: boolean;
   played: boolean;
 }
 
 export interface KoshienBracketState {
   year: 1 | 2 | 3;
-  month: 5 | 8;
-  tournament: 'spring' | 'summer';
+  month: 10 | 1 | 5 | 8;
+  tournament: MajorTournamentType;
   title: string;
-  currentRound: 1 | 2 | 3;
+  bracketSize: 32;
+  currentRound: 1 | 2 | 3 | 4 | 5;
   status: 'in_progress' | 'eliminated' | 'champion';
-  eliminatedAtRound?: 1 | 2 | 3;
+  eliminatedAtRound?: 1 | 2 | 3 | 4 | 5;
   nodes: BracketMatchNode[];
+}
+
+export interface LineupPreset {
+  id: string;
+  name: string;
+  battingOrderIds: string[]; // up to 9 player IDs in batting order 1..9
+  positionMap: Partial<Record<Position, string>>; // field position -> player ID
+  startingPitcherId: string | null;
+}
+
+export interface PitchDef {
+  id: string;
+  name: string;
+  icon: string;
+  style: string;
+  costPoints: number;
+  costFunds: number;
+  strikeoutBonus: number; // per level
+  sluggingSuppress: number; // per level
+  groundballBonus?: number; // per level
+  isLegendary?: boolean;
+  description: string;
+}
+
+export interface BreakthroughQuestDef {
+  id: string;
+  tier: 1 | 2 | 3;
+  role: 'pitcher' | 'fielder';
+  title: string;
+  description: string;
+  target: number;
+  rewardText: string;
 }
 
 export interface SportsMeetResult {
@@ -591,4 +635,10 @@ export interface GameState {
   hasAdvancedKoshien?: boolean;
   playthroughNumber: number;
   storyState: StoryProgressState;
+  equipmentStars?: Record<string, number>;
+  forgeMaterials?: number;
+  lineupPresets?: LineupPreset[];
+  activeLineupPresetIdx?: 0 | 1 | 2;
+  chemistryPairs?: Record<string, number>;
+  completedCampKeys?: string[];
 }

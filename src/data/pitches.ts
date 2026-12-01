@@ -1,0 +1,101 @@
+import { PitchDef } from '../engine/types';
+
+export const PITCH_ARSENAL: PitchDef[] = [
+  {
+    id: 'slider',
+    name: '锐切滑球',
+    icon: '🌀',
+    style: '外角横向急转',
+    costPoints: 18,
+    costFunds: 220,
+    strikeoutBonus: 0.028,
+    sluggingSuppress: 0.022,
+    description: '横向锐利切出好球带，有效提升三振率并压制长打。',
+  },
+  {
+    id: 'curveball',
+    name: '落差大曲球',
+    icon: '🌈',
+    style: '大幅速差扰乱',
+    costPoints: 18,
+    costFunds: 220,
+    strikeoutBonus: 0.024,
+    sluggingSuppress: 0.03,
+    description: '夸张弧线与速差打乱打者重心，大幅降低被长打率。',
+  },
+  {
+    id: 'forkball',
+    name: '决胜指叉球',
+    icon: '⬇️',
+    style: '本垒前垂直坠落',
+    costPoints: 24,
+    costFunds: 320,
+    strikeoutBonus: 0.04,
+    sluggingSuppress: 0.02,
+    description: '两好球决胜神器，大幅提升关键打席挥空三振率。',
+  },
+  {
+    id: 'changeup',
+    name: '诡谲变速球',
+    icon: '⏱️',
+    style: '节奏时间差陷阱',
+    costPoints: 20,
+    costFunds: 260,
+    strikeoutBonus: 0.022,
+    sluggingSuppress: 0.032,
+    description: '以速球出手姿势投出慢球，专克强振型重炮手。',
+  },
+  {
+    id: 'sinker',
+    name: '二缝线伸卡',
+    icon: '↘️',
+    style: '内角沉降制造滚地',
+    costPoints: 20,
+    costFunds: 260,
+    strikeoutBonus: 0.014,
+    sluggingSuppress: 0.026,
+    groundballBonus: 0.045,
+    description: '向打者内角下沉，极易制造滚地球与双杀打。',
+  },
+  {
+    id: 'cutter',
+    name: '高速切球',
+    icon: '🔪',
+    style: '贴近直球的微幅滑切',
+    costPoints: 22,
+    costFunds: 290,
+    strikeoutBonus: 0.02,
+    sluggingSuppress: 0.038,
+    description: '挤压球棒甜区，显著压低对方轰出全垒打的概率。',
+  },
+  {
+    id: 'shuuto',
+    name: '内角喷射球',
+    icon: '🔥',
+    style: '强袭内角压迫',
+    costPoints: 22,
+    costFunds: 290,
+    strikeoutBonus: 0.025,
+    sluggingSuppress: 0.026,
+    description: '向打者胸口反方向内切，逼迫击出软弱内野飞球。',
+  },
+  {
+    id: 'phantom_slider',
+    name: '传说·消失滑球',
+    icon: '❄️',
+    style: '冰原魔球终极形态',
+    costPoints: 36,
+    costFunds: 680,
+    strikeoutBonus: 0.048,
+    sluggingSuppress: 0.042,
+    isLegendary: true,
+    description: '白鸟雪夜同款传奇魔球，三振与长打压制全维度拉满！',
+  },
+];
+
+export const PITCH_MAP: Record<string, PitchDef> = Object.fromEntries(
+  PITCH_ARSENAL.map((p) => [p.id, p])
+);
+
+export const MAX_PITCHES_PER_PLAYER = 3;
+export const MAX_PITCH_LEVEL = 5;

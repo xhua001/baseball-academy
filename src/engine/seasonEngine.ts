@@ -2,6 +2,7 @@ import {
   BracketMatchNode,
   GameState,
   KoshienBracketState,
+  MajorTournamentType,
   MonthPeriod,
   NewGamePlusData,
   PendingEventModal,
@@ -40,6 +41,13 @@ import {
 import { addConsumableToInventory, getStatCapsForPlayer, grantPlayerExp } from './progressionEngine';
 import { assignRosterArtwork } from './portraitAssignment';
 import { createInitialStoryState } from './storyEngine';
+import {
+  createDefaultLineupPresets,
+  createInitialBreakthroughs,
+  createStarterPitches,
+  generatePositionAptitudes,
+  syncPlayerBreakthroughProgress,
+} from './depthProgressionEngine';
 import { RIVAL_MAP, RIVAL_SCHOOLS } from '../data/rivals';
 import { RANDOM_EVENTS } from '../data/events';
 import { MANAGER_MAP } from '../data/managers';
@@ -61,6 +69,13 @@ export function createNewGameState(
 ): GameState {
   const protagonist = createProtagonist(protagonistConfig);
   const roster = createInitialRoster(protagonist);
+  for (const p of roster) {
+    p.positionAptitudes = generatePositionAptitudes(p.position, p.secondaryPositions);
+    p.pitches = createStarterPitches(p.position);
+    p.breakthroughs = createInitialBreakthroughs(p.position);
+    p.traitStars = Object.fromEntries(p.traits.map((t) => [t, 1]));
+    syncPlayerBreakthroughProgress(p);
+  }
   const facilities = createStarterFacilities();
 
   const inheritedEquipment = ngPlus?.heirloomEquipmentIds
@@ -76,10 +91,10 @@ export function createNewGameState(
     version: 1,
     schoolName: schoolName.trim() || '青空棒球学院',
     year: 1,
-    month: 4, // Academic year starts in April (高一 4月)
-    totalMonthsElapsed: 0, // 0..35 (36 months = 3 high school years)
+    month: 9, // Academic year starts in September (高一 9月入学)
+    totalMonthsElapsed: 0, // 0..35 (36 months = 3 high school years: 9月..次年8月)
     dayProgress: 0,
-    weather: 'sakura',
+    weather: 'autumn',
     gameSpeed: 1,
     funds: 1600 + (ngPlus?.playthroughCount ? 400 : 0),
     reputation: 10,
@@ -123,6 +138,12 @@ export function createNewGameState(
     hasAdvancedKoshien: false,
     playthroughNumber: (ngPlus?.playthroughCount ?? 0) + 1,
     storyState: createInitialStoryState(),
+    equipmentStars: Object.fromEntries(inheritedEquipment.map((id) => [id, 1])),
+    forgeMaterials: 4,
+    lineupPresets: createDefaultLineupPresets(roster),
+    activeLineupPresetIdx: 0,
+    chemistryPairs: {},
+    completedCampKeys: [],
   };
 
   recomputeCombos(state);
@@ -133,25 +154,30 @@ export function getTournamentForMonth(
   month: number,
   year: 1 | 2 | 3
 ): {
-  type: 'spring' | 'summer' | 'national_day';
+  type: MajorTournamentType;
   title: string;
   rival: RivalSchoolDef;
 } | null {
   const yearIdx = [0, 2, 3][year - 1] ?? Math.max(0, year - 1);
+  if (month === 10) {
+    const pool = RIVAL_SCHOOLS.filter((r) => r.tier === 'national_day');
+    const rival = pool[Math.min(pool.length - 1, yearIdx)] || pool[0];
+    return { type: 'national_day', title: `高${year}年 10月国庆全国赛会`, rival };
+  }
+  if (month === 1) {
+    const pool = RIVAL_SCHOOLS.filter((r) => r.tier === 'new_year');
+    const rival = pool[Math.min(pool.length - 1, yearIdx)] || pool[0];
+    return { type: 'new_year', title: `高${year}年 1月新年全国杯`, rival };
+  }
   if (month === 5) {
     const pool = RIVAL_SCHOOLS.filter((r) => r.tier === 'spring');
     const rival = pool[Math.min(pool.length - 1, yearIdx)] || pool[0];
-    return { type: 'spring', title: `高${year}年 春季大赛`, rival };
+    return { type: 'spring', title: `高${year}年 春季选拔甲子园`, rival };
   }
   if (month === 8) {
     const pool = RIVAL_SCHOOLS.filter((r) => r.tier === 'summer');
     const rival = pool[Math.min(pool.length - 1, yearIdx)] || pool[0];
-    return { type: 'summer', title: `高${year}年 夏季全国大赛`, rival };
-  }
-  if (month === 10) {
-    const pool = RIVAL_SCHOOLS.filter((r) => r.tier === 'national_day');
-    const rival = pool[Math.min(pool.length - 1, yearIdx)] || pool[0];
-    return { type: 'national_day', title: `高${year}年 10月国庆赛会`, rival };
+    return { type: 'summer', title: `高${year}年 夏季全国甲子园`, rival };
   }
   return null;
 }
@@ -247,36 +273,38 @@ export function advanceOneMonth(state: GameState): {
     return { events, reachedGraduation: true };
   }
 
-  // Advance month (4..12 -> 1..3 -> next year April)
+  // Advance month (9..12 -> 1..8 -> next year September)
   if (state.month === 12) {
     state.month = 1;
-  } else if (state.month === 3) {
-    state.month = 4;
+  } else if (state.month === 8) {
+    state.month = 9;
     if (state.year < 3) {
       state.year = (state.year + 1) as 1 | 2 | 3;
     }
-    // Promote grades & recruit fresh 1st-year rookies
+    // Promote grades & recruit fresh 1st-year rookies in September
     for (const p of state.roster) {
       if (p.grade < 3) {
         p.grade = (p.grade + 1) as 1 | 2 | 3;
       }
     }
-    // Add 2 promising new 1st-year rookies if roster < MAX_ROSTER_SIZE
     if (state.roster.length < MAX_ROSTER_SIZE) {
       const uniformId =
         state.roster.find((p) => p.isProtagonist)?.appearance.uniformId ||
         'classic_stripe';
       for (let i = 0; i < 2 && state.roster.length < MAX_ROSTER_SIZE; i++) {
         const pos = ALL_POSITIONS[Math.floor(Math.random() * ALL_POSITIONS.length)];
-        state.roster.push(
-          generateTeammate(
-            `rookie_y${state.year}_m${state.totalMonthsElapsed}_${state.roster.length}_${i}`,
-            pos,
-            1,
-            state.reputation,
-            uniformId
-          )
+        const rookie = generateTeammate(
+          `rookie_y${state.year}_m${state.totalMonthsElapsed}_${state.roster.length}_${i}`,
+          pos,
+          1,
+          state.reputation,
+          uniformId
         );
+        rookie.positionAptitudes = generatePositionAptitudes(rookie.position, rookie.secondaryPositions);
+        rookie.pitches = createStarterPitches(rookie.position);
+        rookie.breakthroughs = createInitialBreakthroughs(rookie.position);
+        rookie.traitStars = Object.fromEntries(rookie.traits.map((t) => [t, 1]));
+        state.roster.push(rookie);
       }
       assignRosterArtwork(state.roster);
       assignDefaultLineup(state.roster);
@@ -307,8 +335,8 @@ export function advanceOneMonth(state: GameState): {
     });
   }
 
-  // 7月 & 12月：期末考试
-  if (state.month === 7 || state.month === 12) {
+  // 11月期中 & 6月期末考试
+  if (state.month === 11 || state.month === 6) {
     const failedPlayers: Player[] = [];
     for (const p of state.roster) {
       if (p.stats.study < 45 && !p.traits.includes('honor_student')) {
@@ -321,10 +349,10 @@ export function advanceOneMonth(state: GameState): {
       events.push({
         id: `exam_pass_${state.totalMonthsElapsed}`,
         type: 'exam',
-        title: `📚 高${state.year}年 ${state.month}月期末考试 · 全员及格！`,
+        title: `📚 高${state.year}年 ${state.month}月${state.month === 11 ? '期中' : '期末'}考试 · 全员及格！`,
         subtitle: '文武双全名校风范！',
         body: [
-          '棒球队全员顺利通过期末考试，无一人挂科！',
+          '棒球队全员顺利通过考试，无一人挂科！',
           '校长在朝会上点名表扬，学院声望 +8！',
         ],
         portraitUrl: MANAGER_MAP['zhiqiu']?.portraitUrl,
@@ -335,7 +363,7 @@ export function advanceOneMonth(state: GameState): {
       events.push({
         id: `exam_fail_${state.totalMonthsElapsed}`,
         type: 'exam',
-        title: `📝 高${state.year}年 ${state.month}月期末考试放榜`,
+        title: `📝 高${state.year}年 ${state.month}月${state.month === 11 ? '期中' : '期末'}考试放榜`,
         subtitle: `${failedPlayers.length} 名球员挂科需补习禁赛 1 个月`,
         body: [
           `挂科名单：${failedPlayers.map((p) => `${p.name}(学力${p.stats.study})`).join('、')}`,
@@ -347,31 +375,24 @@ export function advanceOneMonth(state: GameState): {
     }
   }
 
-  // 5月春甲 / 8月夏甲 自动生成单月 3 轮淘汰赛对阵树；10月国庆赛会保持单月重磅赛会
+  // 10月国庆 / 1月新年 / 5月春甲 / 8月夏甲 均自动生成 32 进 1 单月赛会对阵树
   const tour = getTournamentForMonth(state.month, state.year);
   if (tour) {
-    if (tour.type === 'spring' || tour.type === 'summer') {
-      state.activeBracket = createKoshienBracket(state, tour.type);
-    }
+    state.activeBracket = createKoshienBracket(state, tour.type);
     const firstRival =
-      state.activeBracket ? getCurrentKoshienRival(state.activeBracket)?.rival || tour.rival : tour.rival;
+      getCurrentKoshienRival(state.activeBracket)?.rival || tour.rival;
     events.push({
       id: `tour_invite_${state.totalMonthsElapsed}`,
       type: 'tournament_invite',
       title: `🏆 ${tour.title} 正式开幕！`,
-      subtitle:
-        tour.type === 'spring' || tour.type === 'summer'
-          ? `单月 3 轮淘汰赛（八强→半决赛→决赛）· 首战：${firstRival.name}（战力 ${firstRival.teamRating}）`
-          : `首战强敌：${tour.rival.name}（综合战力 ${tour.rival.teamRating}）`,
+      subtitle: `32 进 1 全国赛会（5 轮淘汰制）· 首战：${firstRival.name}（战力 ${firstRival.teamRating}）`,
       body: [
         `赛事风格：${firstRival.style} · 对手王牌：${firstRival.aceName}（${firstRival.aceVelocity}km/h）`,
-        tour.type === 'spring' || tour.type === 'summer'
-          ? `点击【比赛】即可查看甲子园 8 强对阵树并率队出征，赢球晋级、轮间自动恢复体力并可轮换投手！`
-          : `点击右下角【比赛】按钮即可率队出征，赢取丰厚奖金与全国冠军奖杯！`,
+        `点击【比赛】查看 32 强对阵树并率队出征！大型赛事每赢 1 轮均可触发【🏆 3 选 1 招揽对方强援】，轮间自动冰敷恢复疲劳！`,
       ],
-      badgeText: tour.type === 'national_day' ? '10月国庆重磅赛会' : '甲子园 3 轮淘汰赛',
+      badgeText: '32进1 大型赛会 · 胜出可招揽',
     });
-  } else if (state.month !== 4 && state.month !== 7 && state.month !== 12 && Math.random() < 0.55) {
+  } else if (state.month !== 4 && state.month !== 6 && state.month !== 11 && Math.random() < 0.55) {
     // Random campus event on non-major months
     const ev = RANDOM_EVENTS[Math.floor(Math.random() * RANDOM_EVENTS.length)];
     events.push({
@@ -554,7 +575,7 @@ export const PERIOD_META: Record<
 };
 
 export function academicMonthIndex(year: 1 | 2 | 3, month: number): number {
-  const offset = month >= 4 ? month - 4 : month + 8;
+  const offset = month >= 9 ? month - 9 : month + 3;
   return (year - 1) * 12 + offset;
 }
 
@@ -609,11 +630,10 @@ export function isSlotBlockedByOfficialEvent(
   month: number,
   period: MonthPeriod
 ): string | null {
-  if (month === 5) return '5 月为春季甲子园（3 轮淘汰赛专属月），请预约其他月份！';
-  if (month === 8) return '8 月为夏季全国甲子园（3 轮淘汰赛专属月），请预约其他月份！';
-  if (month === 10 && period === 'mid') {
-    return '10 月中旬已安排国庆赛会，可预约 10 月上旬或下旬练习赛！';
-  }
+  if (month === 10) return '10 月为国庆全国赛会（32 进 1 专属月），请预约其他月份！';
+  if (month === 1) return '1 月为新年全国杯（32 进 1 专属月），请预约其他月份！';
+  if (month === 5) return '5 月为春季甲子园（32 进 1 专属月），请预约其他月份！';
+  if (month === 8) return '8 月为夏季全国甲子园（32 进 1 专属月），请预约其他月份！';
   if (month === 4 && period === 'early') {
     return '4 月上旬已安排校运会，可预约 4 月中旬或下旬练习赛！';
   }
@@ -729,114 +749,126 @@ export function markScheduledMatchStatus(
   }
 }
 
-/* ===================== KOSHIEN 3-ROUND ELIMINATION BRACKET ===================== */
-const KOSHIEN_ROUND_NAMES: Record<1 | 2 | 3, string> = {
-  1: '八强初战',
-  2: '准决赛（四强）',
-  3: '甲子园总决赛',
+/* ===================== 32-TEAM 5-ROUND ELIMINATION BRACKET ===================== */
+export const KOSHIEN_ROUND_NAMES: Record<1 | 2 | 3 | 4 | 5, string> = {
+  1: '32强（1回戦）',
+  2: '16强（2回戦）',
+  3: '八强（准准决赛）',
+  4: '半决赛（四强）',
+  5: '全国总决赛',
+};
+
+const TOURNAMENT_MONTH_MAP: Record<MajorTournamentType, 10 | 1 | 5 | 8> = {
+  national_day: 10,
+  new_year: 1,
+  spring: 5,
+  summer: 8,
+};
+
+const TOURNAMENT_TITLE_MAP: Record<MajorTournamentType, string> = {
+  national_day: '10月国庆全国赛会',
+  new_year: '1月新年全国杯',
+  spring: '春季选拔甲子园',
+  summer: '夏季全国甲子园',
 };
 
 export function createKoshienBracket(
   state: GameState,
-  tournament: 'spring' | 'summer'
+  tournament: MajorTournamentType
 ): KoshienBracketState {
   const officialPool = RIVAL_SCHOOLS.filter((r) => r.tier === tournament).sort(
     (a, b) => a.teamRating - b.teamRating
   );
-  const practiceExtras = RIVAL_SCHOOLS.filter(
-    (r) => r.tier === 'practice' && r.teamRating >= (tournament === 'summer' ? 62 : 52)
-  ).slice(0, 3);
+  const practicePool = RIVAL_SCHOOLS.filter((r) => r.tier === 'practice').sort(
+    (a, b) => a.teamRating - b.teamRating
+  );
 
-  // 7 NPC teams sorted from lighter QF foe up to Finals boss
-  const qfOpp = officialPool[0] || practiceExtras[0];
-  const sfTopA = officialPool[2] || practiceExtras[1];
-  const sfTopB = practiceExtras[0] || officialPool[0];
-  const botA = officialPool[1] || practiceExtras[2];
-  const botB = practiceExtras[1] || officialPool[1];
-  const botC = officialPool[3] || officialPool[officialPool.length - 1];
-  const botD = practiceExtras[2] || officialPool[0];
+  const off0 = officialPool[0] || practicePool[10];
+  const off1 = officialPool[1] || practicePool[16];
+  const off2 = officialPool[2] || practicePool[22];
+  const off3 = officialPool[3] || officialPool[officialPool.length - 1] || practicePool[30];
 
-  const nodes: BracketMatchNode[] = [
-    // Round 1 (Quarterfinals - 4 matches)
-    {
-      id: 'r1_0',
-      round: 1,
-      slotIndex: 0,
-      homeName: state.schoolName,
-      awayName: qfOpp.name,
-      rivalId: qfOpp.id,
-      isPlayerMatch: true,
-      played: false,
-    },
-    {
-      id: 'r1_1',
-      round: 1,
-      slotIndex: 1,
-      homeName: sfTopA.name,
-      awayName: sfTopB.name,
-      rivalId: sfTopA.id,
-      isPlayerMatch: false,
-      played: false,
-    },
-    {
-      id: 'r1_2',
-      round: 1,
-      slotIndex: 2,
-      homeName: botA.name,
-      awayName: botB.name,
-      rivalId: botA.id,
-      isPlayerMatch: false,
-      played: false,
-    },
-    {
-      id: 'r1_3',
-      round: 1,
-      slotIndex: 3,
-      homeName: botC.name,
-      awayName: botD.name,
-      rivalId: botC.id,
-      isPlayerMatch: false,
-      played: false,
-    },
-    // Round 2 (Semifinals - 2 matches)
-    {
-      id: 'r2_0',
-      round: 2,
-      slotIndex: 0,
-      homeName: '待定',
-      awayName: '待定',
-      isPlayerMatch: true,
-      played: false,
-    },
-    {
-      id: 'r2_1',
-      round: 2,
-      slotIndex: 1,
-      homeName: '待定',
-      awayName: '待定',
-      isPlayerMatch: false,
-      played: false,
-    },
-    // Round 3 (Finals - 1 match)
-    {
-      id: 'r3_0',
-      round: 3,
-      slotIndex: 0,
-      homeName: '待定',
-      awayName: '待定',
-      isPlayerMatch: true,
-      played: false,
-    },
+  const baseIdx = tournament === 'summer' ? 12 : tournament === 'spring' ? 8 : 4;
+  const pickPractice = (idx: number): RivalSchoolDef =>
+    practicePool[(baseIdx + idx) % practicePool.length];
+
+  const r1Pairs: Array<{ home: RivalSchoolDef | null; away: RivalSchoolDef }> = [
+    { home: null, away: pickPractice(0) }, // slot 0: Player match
+    { home: pickPractice(4), away: pickPractice(1) }, // slot 1 -> R2 vs Player
+    { home: off0, away: pickPractice(2) }, // slot 2 -> R3 QF vs Player
+    { home: pickPractice(6), away: pickPractice(3) },
+    { home: off2, away: pickPractice(5) }, // slot 4 -> R4 SF vs Player (e.g. summer_dragon)
+    { home: pickPractice(8), away: pickPractice(7) },
+    { home: pickPractice(10), away: pickPractice(9) },
+    { home: pickPractice(12), away: pickPractice(11) },
+    { home: off1, away: pickPractice(13) }, // slot 8 -> bottom half
+    { home: pickPractice(15), away: pickPractice(14) },
+    { home: pickPractice(17), away: pickPractice(16) },
+    { home: pickPractice(19), away: pickPractice(18) },
+    { home: off3, away: pickPractice(20) }, // slot 12 -> R5 Finals vs Player (e.g. summer_emperor)
+    { home: pickPractice(22), away: pickPractice(21) },
+    { home: pickPractice(24), away: pickPractice(23) },
+    { home: pickPractice(26), away: pickPractice(25) },
   ];
+
+  const nodes: BracketMatchNode[] = [];
+  for (let i = 0; i < 16; i++) {
+    const pair = r1Pairs[i];
+    if (i === 0) {
+      nodes.push({
+        id: 'r1_0',
+        round: 1,
+        slotIndex: 0,
+        homeName: state.schoolName,
+        awayName: pair.away.name,
+        awayRivalId: pair.away.id,
+        rivalId: pair.away.id,
+        isPlayerMatch: true,
+        played: false,
+      });
+    } else {
+      const home = pair.home!;
+      nodes.push({
+        id: `r1_${i}`,
+        round: 1,
+        slotIndex: i,
+        homeName: home.name,
+        awayName: pair.away.name,
+        homeRivalId: home.id,
+        awayRivalId: pair.away.id,
+        rivalId: home.id,
+        isPlayerMatch: false,
+        played: false,
+      });
+    }
+  }
+
+  const roundCounts: Array<{ round: 2 | 3 | 4 | 5; count: number }> = [
+    { round: 2, count: 8 },
+    { round: 3, count: 4 },
+    { round: 4, count: 2 },
+    { round: 5, count: 1 },
+  ];
+  for (const rc of roundCounts) {
+    for (let s = 0; s < rc.count; s++) {
+      nodes.push({
+        id: `r${rc.round}_${s}`,
+        round: rc.round,
+        slotIndex: s,
+        homeName: '待定',
+        awayName: '待定',
+        isPlayerMatch: s === 0,
+        played: false,
+      });
+    }
+  }
 
   return {
     year: state.year,
-    month: tournament === 'spring' ? 5 : 8,
+    month: TOURNAMENT_MONTH_MAP[tournament],
     tournament,
-    title:
-      tournament === 'spring'
-        ? `高${state.year}年 春季选拔甲子园`
-        : `高${state.year}年 夏季全国甲子园`,
+    title: `高${state.year}年 ${TOURNAMENT_TITLE_MAP[tournament]}`,
+    bracketSize: 32,
     currentRound: 1,
     status: 'in_progress',
     nodes,
@@ -882,17 +914,18 @@ export function advanceKoshienBracket(
     playerNode.homeScore = playerScore;
     playerNode.awayScore = rivalScore;
     playerNode.winnerName = playerWon ? playerNode.homeName : playerNode.awayName;
+    playerNode.winnerRivalId = playerWon ? undefined : playerNode.rivalId;
     playerNode.played = true;
   }
 
-  // Simulate all NPC matches in the same round
   for (const n of bracket.nodes) {
     if (n.round === curRound && !n.isPlayerMatch && !n.played) {
       const wScore = 3 + Math.floor(Math.random() * 5);
       const lScore = Math.max(0, wScore - 1 - Math.floor(Math.random() * 3));
       n.homeScore = wScore;
       n.awayScore = lScore;
-      n.winnerName = n.homeName; // seeded home team advances
+      n.winnerName = n.homeName;
+      n.winnerRivalId = n.homeRivalId || n.rivalId;
       n.played = true;
     }
   }
@@ -902,57 +935,70 @@ export function advanceKoshienBracket(
     bracket.eliminatedAtRound = curRound;
     state.matchThisMonthDone = true;
     state.newsTicker.unshift(
-      `⚾ ${bracket.title}：本校止步${roundName}，擦干泪水来年再战甲子园！`
+      `⚾ ${bracket.title}：本校止步${roundName}，擦干泪水下次大赛再战！`
     );
     return { finished: true, champion: false, roundName, fatigueRecovered: 0 };
   }
 
   state.hasAdvancedKoshien = true;
 
-  if (curRound === 3) {
+  if (curRound === 5) {
     bracket.status = 'champion';
     state.matchThisMonthDone = true;
     state.championshipsCount += 1;
     const finalOpp = playerNode?.awayName || '全国强敌';
     state.trophies.push({
       year: state.year,
-      tournament: bracket.tournament === 'spring' ? '春季甲子园' : '夏季全国甲子园',
-      title: `${bracket.title} 优胜！（决赛击败 ${finalOpp}）`,
+      tournament: TOURNAMENT_TITLE_MAP[bracket.tournament],
+      title: `${bracket.title} 32强总冠军！（决赛击败 ${finalOpp}）`,
     });
     addConsumableToInventory(state, 'rarity_ssr_banquet', 1);
     state.newsTicker.unshift(
-      `🏆🏆 历史时刻！${state.schoolName} 勇夺【${bracket.title}】总冠军！！获赠【👑 甲子园传说圣宴】×1！`
+      `🏆🏆 历史时刻！${state.schoolName} 过关斩将勇夺【${bracket.title}】32强总冠军！！获赠【👑 甲子园传说圣宴】×1！`
     );
     return { finished: true, champion: true, roundName, fatigueRecovered: 0 };
   }
 
-  // Advance to next round & wire next round matchups
-  const nextRound = (curRound + 1) as 2 | 3;
+  const nextRound = (curRound + 1) as 2 | 3 | 4 | 5;
   bracket.currentRound = nextRound;
+  const nextNodes = bracket.nodes
+    .filter((n) => n.round === nextRound)
+    .sort((a, b) => a.slotIndex - b.slotIndex);
 
-  if (curRound === 1) {
-    const r1_1 = bracket.nodes.find((n) => n.id === 'r1_1')!;
-    const r1_2 = bracket.nodes.find((n) => n.id === 'r1_2')!;
-    const r1_3 = bracket.nodes.find((n) => n.id === 'r1_3')!;
-    const r2_0 = bracket.nodes.find((n) => n.id === 'r2_0')!;
-    const r2_1 = bracket.nodes.find((n) => n.id === 'r2_1')!;
-    r2_0.homeName = state.schoolName;
-    r2_0.awayName = r1_1.winnerName || r1_1.homeName;
-    r2_0.rivalId = r1_1.rivalId;
-    r2_1.homeName = r1_3.winnerName || r1_3.homeName;
-    r2_1.awayName = r1_2.winnerName || r1_2.homeName;
-    r2_1.rivalId = r1_3.rivalId;
-  } else if (curRound === 2) {
-    const r2_1 = bracket.nodes.find((n) => n.id === 'r2_1')!;
-    const r3_0 = bracket.nodes.find((n) => n.id === 'r3_0')!;
-    r3_0.homeName = state.schoolName;
-    r3_0.awayName = r2_1.winnerName || r2_1.homeName;
-    r3_0.rivalId = r2_1.rivalId;
+  for (const nextNode of nextNodes) {
+    const k = nextNode.slotIndex;
+    const left = bracket.nodes.find((n) => n.round === curRound && n.slotIndex === k * 2);
+    const right = bracket.nodes.find((n) => n.round === curRound && n.slotIndex === k * 2 + 1);
+    if (!left || !right) continue;
+
+    if (k === 0) {
+      nextNode.homeName = state.schoolName;
+      nextNode.awayName = right.winnerName || right.homeName;
+      nextNode.awayRivalId = right.winnerRivalId || right.rivalId;
+      nextNode.rivalId = nextNode.awayRivalId;
+    } else {
+      const leftId = left.winnerRivalId || left.rivalId;
+      const rightId = right.winnerRivalId || right.rivalId;
+      const leftRating = leftId ? (RIVAL_MAP[leftId]?.teamRating ?? 50) : 50;
+      const rightRating = rightId ? (RIVAL_MAP[rightId]?.teamRating ?? 50) : 50;
+      if (rightRating > leftRating) {
+        nextNode.homeName = right.winnerName || right.homeName;
+        nextNode.homeRivalId = rightId;
+        nextNode.awayName = left.winnerName || left.homeName;
+        nextNode.awayRivalId = leftId;
+        nextNode.rivalId = rightId;
+      } else {
+        nextNode.homeName = left.winnerName || left.homeName;
+        nextNode.homeRivalId = leftId;
+        nextNode.awayName = right.winnerName || right.homeName;
+        nextNode.awayRivalId = rightId;
+        nextNode.rivalId = leftId;
+      }
+    }
   }
 
-  // Inter-round ice-pack recovery (-12 fatigue * manager bonus)
   const bonuses = getManagerPassiveBonuses(state);
-  const fatigueRecovered = Math.round(12 * bonuses.fatigueRecoveryMult);
+  const fatigueRecovered = Math.round(15 * bonuses.fatigueRecoveryMult);
   for (const p of state.roster) {
     p.fatigue = Math.max(0, p.fatigue - fatigueRecovered);
   }

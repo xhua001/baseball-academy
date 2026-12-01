@@ -110,13 +110,13 @@ describe('v1.6.0 Pace Guard, Sponsors & Club Activities', () => {
     const rival = RIVAL_SCHOOLS.find((r) => r.tier === 'practice')!;
 
     expect(getPendingMatchesForCurrentMonth(state)).toEqual([]);
-    schedulePracticeMatch(state, 1, 4, 'mid', rival.id);
+    schedulePracticeMatch(state, 1, 9, 'mid', rival.id);
     expect(getPendingMatchesForCurrentMonth(state).length).toBe(1);
 
-    // Advance into May (Spring Koshien)
+    // Advance into October (National Day 32-team tournament)
     advanceOneMonth(state);
-    const mayPending = getPendingMatchesForCurrentMonth(state);
-    expect(mayPending.some((label) => label.includes('春季选拔甲子园'))).toBe(true);
+    const octPending = getPendingMatchesForCurrentMonth(state);
+    expect(octPending.some((label) => label.includes('国庆全国赛会'))).toBe(true);
   });
 
   it('migrates legacy saves missing v1.6 sponsor and activity fields cleanly', () => {

@@ -6,6 +6,13 @@ import {
 } from './types';
 import { assignRosterArtwork } from './portraitAssignment';
 import { migrateStoryState } from './storyEngine';
+import {
+  createDefaultLineupPresets,
+  createInitialBreakthroughs,
+  createStarterPitches,
+  generatePositionAptitudes,
+  syncPlayerBreakthroughProgress,
+} from './depthProgressionEngine';
 
 const SAVE_KEY_PREFIX = 'baseball_academy_save_v1_';
 const NG_PLUS_KEY = 'baseball_academy_ngplus_v1';
@@ -76,6 +83,40 @@ export function loadGameFromSlot(slotId: SaveSlotId): GameState | null {
       if (typeof p.level !== 'number' || p.level < 1) p.level = 1;
       if (typeof p.exp !== 'number' || p.exp < 0) p.exp = 0;
       if (typeof p.growthPoints !== 'number' || p.growthPoints < 0) p.growthPoints = 0;
+      if (!p.traitStars || typeof p.traitStars !== 'object') {
+        p.traitStars = Object.fromEntries(p.traits.map((t) => [t, 1]));
+      }
+      if (!p.positionAptitudes || typeof p.positionAptitudes !== 'object') {
+        p.positionAptitudes = generatePositionAptitudes(p.position, p.secondaryPositions);
+      }
+      if (!Array.isArray(p.pitches)) {
+        p.pitches = createStarterPitches(p.position);
+      }
+      if (!Array.isArray(p.breakthroughs) || p.breakthroughs.length === 0) {
+        p.breakthroughs = createInitialBreakthroughs(p.position);
+      }
+      syncPlayerBreakthroughProgress(p);
+    }
+    if (!state.equipmentStars || typeof state.equipmentStars !== 'object') {
+      state.equipmentStars = Object.fromEntries(
+        (state.inventoryEquipment || []).map((id) => [id, 1])
+      );
+    }
+    if (typeof state.forgeMaterials !== 'number') {
+      state.forgeMaterials = 4;
+    }
+    if (!Array.isArray(state.lineupPresets) || state.lineupPresets.length < 3) {
+      state.lineupPresets = createDefaultLineupPresets(state.roster);
+      state.activeLineupPresetIdx = 0;
+    }
+    if (!state.chemistryPairs || typeof state.chemistryPairs !== 'object') {
+      state.chemistryPairs = {};
+    }
+    if (!Array.isArray(state.completedCampKeys)) {
+      state.completedCampKeys = [];
+    }
+    if (state.activeBracket && !('bracketSize' in state.activeBracket)) {
+      state.activeBracket = null;
     }
     state.storyState = migrateStoryState(state);
     const mixedRoster = state.roster.some((player) => player.gender !== 'male');
