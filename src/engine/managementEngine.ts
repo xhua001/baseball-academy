@@ -16,7 +16,13 @@ export function isSponsorUnlocked(state: GameState, def: SponsorDef): boolean {
     return state.championshipsCount >= 1;
   }
   if (def.requireKoshienChampionOrRep !== undefined) {
-    const wonKoshien = state.trophies.some((t) => t.tournament.includes('甲子园'));
+    const wonKoshien = state.trophies.some(
+    (t) =>
+      t.tournament.includes('总决赛') ||
+      t.tournament.includes('锦标赛') ||
+      t.tournament.includes('全国') ||
+      t.tournament.includes('甲子园')
+  );
     return wonKoshien || state.reputation >= def.requireKoshienChampionOrRep;
   }
   if (def.requireKoshienAdvanceOrRep !== undefined) {

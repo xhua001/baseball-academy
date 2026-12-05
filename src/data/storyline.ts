@@ -4,15 +4,15 @@ export const RIVAL_CHARACTERS: RivalCharacterDef[] = [
   {
     id: 'r01_amagi',
     code: 'R01',
-    name: '天城 凛',
+    name: '沈凌云',
     epithet: '帝王豪速球',
     schoolId: 'summer_emperor',
-    schoolName: '帝王大阪绝对王者',
+    schoolName: '北京燕园附中',
     positionLabel: '右投王牌 · 161km/h',
     portraitUrl: './assets/manga/rivals/r01_amagi.webp',
     accentColor: '#b91c1c',
     summary:
-      '高一即带队登顶的绝对王者，锋利银白短发配深红暗金帝王队服。只承认能接下自己全力的对手，在夏甲决赛九局满球数等待终极一战。',
+      '高一即带队登顶的绝对王者，锋利银白短发配深红暗金帝王队服。只承认能接下自己全力的对手，在全国夏季总决赛决赛九局满球数等待终极一战。',
     signatureQuote: '能把我的 161 公里打进外野的，全高中棒球界只有你一个。',
     faceOffQuote: '站上这片黑土的资格，就用你的球棒来证明吧！',
     clutchQuotes: [
@@ -26,15 +26,15 @@ export const RIVAL_CHARACTERS: RivalCharacterDef[] = [
   {
     id: 'r02_shiratori',
     code: 'R02',
-    name: '白鸟 雪夜',
+    name: '顾清寒',
     epithet: '冰原魔球',
     schoolId: 'spring_king',
-    schoolName: '白凰春季卫冕学园',
+    schoolName: '南京金陵实验',
     positionLabel: '左投王牌 · 消失滑球',
     portraitUrl: './assets/manga/rivals/r02_shiratori.webp',
     accentColor: '#6d28d9',
     summary:
-      '春季甲子园卫冕冠军，优雅寡言的控球美学主义者。以近乎洁癖的边角控球与消失滑球压制蛮力打者，直到被主角用选球眼打破神话。',
+      '全国春季锦标赛卫冕冠军，优雅寡言的控球美学主义者。以近乎洁癖的边角控球与消失滑球压制蛮力打者，直到被主角用选球眼打破神话。',
     signatureQuote: '挥棒再快，打不到好球带边角也是徒劳……让我看看你的成长。',
     faceOffQuote: '粗暴的挥棒会玷污投手丘。请让我领教你们的精密度。',
     clutchQuotes: [
@@ -48,20 +48,20 @@ export const RIVAL_CHARACTERS: RivalCharacterDef[] = [
   {
     id: 'r03_kurosawa',
     code: 'R03',
-    name: '黑泽 焰',
+    name: '秦烈阳',
     epithet: '宿命青梅',
     schoolId: 'summer_dragon',
-    schoolName: '苍龙东都霸主',
+    schoolName: '广州岭南执信',
     positionLabel: '四棒重炮 · 外野手',
     portraitUrl: './assets/manga/rivals/r03_kurosawa.webp',
     accentColor: '#ea580c',
     summary:
-      '国中时期的黄金搭档，升高中后转投东都名门。鼻梁贴着创可贴、外冷内热的炽热强打，“只有我能把你的决胜球轰出记分板”。',
-    signatureQuote: '能把你最强决胜球轰出记分板的，从国中起就只有我！',
+      '初中时期的黄金搭档，升高中后转投岭南名门。鼻梁贴着创可贴、外冷内热的炽热强打，“只有我能把你的决胜球轰出记分板”。',
+    signatureQuote: '能把你最强决胜球轰出记分板的，从初中起就只有我！',
     faceOffQuote: '终于追上来了啊！今天可别指望我会手下留情！',
     clutchQuotes: [
       '喂，别投那种软绵绵的球，把决胜球扔到正中间来！',
-      '国中那时候的约定，今天就在甲子园用全垒打兑现吧！',
+      '初中那时候的约定，今天就在全国总决赛用全垒打兑现吧！',
       '哈哈！我就知道你会从正面攻过来！',
     ],
     winReaction: '切……真不甘心啊！不过，能和你打完这场对轰，高中三年值了！',
@@ -70,10 +70,10 @@ export const RIVAL_CHARACTERS: RivalCharacterDef[] = [
   {
     id: 'r04_mikage',
     code: 'R04',
-    name: '御影 理央',
+    name: '谢知行',
     epithet: '球场棋手',
     schoolId: 'west_academy',
-    schoolName: '西京进学名门',
+    schoolName: '成都蓉城七中',
     positionLabel: '队长 · 数据智将捕手',
     portraitUrl: './assets/manga/rivals/r04_mikage.webp',
     accentColor: '#15803d',
@@ -87,7 +87,7 @@ export const RIVAL_CHARACTERS: RivalCharacterDef[] = [
       '居然跳出了我的数据模型……看来得重写笔记了。',
     ],
     winReaction: '精彩的战术博弈。看来热血有时候确实能改写概率分布呢。',
-    lossReaction: '棒球不是凭感觉挥棒的游戏。欢迎随时来西京找我复盘。',
+    lossReaction: '棒球不是凭感觉挥棒的游戏。欢迎随时来蓉城七中找我复盘。',
   },
 ];
 
@@ -127,7 +127,7 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'manager_xiaoxia',
         side: 'right',
-        text: '欢迎正式加入棒球部！虽然现在只有几块旧垒包，但只要大家齐心协力，三年后一定能站上甲子园！',
+        text: '欢迎正式加入棒球部！虽然现在只有几块旧垒包，但只要大家齐心协力，三年后一定能站上全国总决赛！',
       },
       {
         speaker: 'manager_zhiqiu',
@@ -137,7 +137,7 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'protagonist',
         side: 'left',
-        text: '从今天起，三年 36 个月——我们要把这所学校的名字，响彻整个甲子园！',
+        text: '从今天起，三年 36 个月——我们要把这所学校的名字，响彻整个全国总决赛！',
       },
     ],
     reward: {
@@ -167,17 +167,17 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'r03_kurosawa',
         side: 'right',
-        text: '哟，这不是国中时候说要一起称霸甲子园的家伙吗？真没想到你跑来这种无名小校啊。',
+        text: '哟，这不是初中时候说要一起称霸全国总决赛的家伙吗？真没想到你跑来这种无名小校啊。',
       },
       {
         speaker: 'protagonist',
         side: 'left',
-        text: '黑泽焰……你去了苍龙东都？不管在哪所学校，约定我都不会忘。',
+        text: '秦烈阳……你去了广州岭南执信？不管在哪所学校，约定我都不会忘。',
       },
       {
         speaker: 'r03_kurosawa',
         side: 'right',
-        text: '哼，那就别在地区预选就早早淘汰！等站上甲子园，我会把你的决胜球直接轰出记分板！',
+        text: '哼，那就别在地区预选就早早淘汰！等站上全国总决赛，我会把你的决胜球直接轰出记分板！',
       },
       {
         speaker: 'manager_yuzhi',
@@ -189,14 +189,14 @@ export const STORY_NODES: StoryNodeDef[] = [
       points: { batting: 20, stamina: 10 },
       reputation: 5,
     },
-    rewardSummary: '打击点 +20，体能点 +10，解锁宿敌【黑泽 焰】档案',
+    rewardSummary: '打击点 +20，体能点 +10，解锁宿敌【秦烈阳】档案',
   },
   {
     id: 'm03_data_wall',
     act: 1,
     order: 3,
     title: '数据之壁',
-    subtitle: '高一 12 月 · 初遇西京智将',
+    subtitle: '高一 12 月 · 初遇蓉城七中智将',
     mood: 'sunset',
     triggerType: 'monthly',
     triggerYear: 1,
@@ -213,17 +213,17 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'r04_mikage',
         side: 'right',
-        text: '初次见面，我是西京进学名门队长御影理央。顺路观摩了你们的打线——挥棒很有气势，可惜配球与跑垒过于单调。',
+        text: '初次见面，我是成都蓉城七中队长谢知行。顺路观摩了你们的打线——挥棒很有气势，可惜配球与跑垒过于单调。',
       },
       {
         speaker: 'manager_zhiqiu',
         side: 'left',
-        text: '他一眼就看穿了我们最近三场的击球倾向……西京的数据棒球果然名不虚传。',
+        text: '他一眼就看穿了我们最近三场的击球倾向……蓉城七中的数据棒球果然名不虚传。',
       },
       {
         speaker: 'r04_mikage',
         side: 'right',
-        text: '想突破府县名门，光靠蛮力是不够的。什么时候你们练出了让我算不到的战术，再来挑战西京吧。',
+        text: '想突破省市名门，光靠蛮力是不够的。什么时候你们练出了让我算不到的战术，再来挑战蓉城七中吧。',
       },
     ],
     winLines: [
@@ -237,13 +237,13 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'manager_zhiqiu',
         side: 'left',
-        text: '这次被御影彻底摸透了习惯……但我也记下了西京的配球规律，下次一定把他们拉下马！',
+        text: '这次被谢知行彻底摸透了习惯……但我也记下了蓉城七中的配球规律，下次一定把他们拉下马！',
       },
     ],
     reward: {
       points: { tactics: 25, batting: 10 },
     },
-    rewardSummary: '战术点 +25，打击点 +10，解锁宿敌【御影 理央】档案',
+    rewardSummary: '战术点 +25，打击点 +10，解锁宿敌【谢知行】档案',
   },
   {
     id: 'm04_winter_emperor',
@@ -266,12 +266,12 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'r01_amagi',
         side: 'right',
-        text: '（电视采访）帝王大阪的目标从来不是“打进甲子园”，而是全胜卫冕。全国上下，有谁配站在我面前？',
+        text: '（电视采访）北京燕园附中的目标从来不是“打进全国总决赛”，而是全胜卫冕。全国上下，有谁配站在我面前？',
       },
       {
         speaker: 'protagonist',
         side: 'left',
-        text: '天城凛……同为高一竟然已经强到这种地步。但我绝不会只当电视机前的观众！',
+        text: '沈凌云……同为高一竟然已经强到这种地步。但我绝不会只当电视机前的观众！',
       },
       {
         speaker: 'manager_xiaoxia',
@@ -283,7 +283,7 @@ export const STORY_NODES: StoryNodeDef[] = [
       fatigueRecover: 30,
       points: { pitching: 20, stamina: 15 },
     },
-    rewardSummary: '全员疲劳 -30%，投球点 +20，体能点 +15，解锁宿敌【天城 凛】档案',
+    rewardSummary: '全员疲劳 -30%，投球点 +20，体能点 +15，解锁宿敌【沈凌云】档案',
   },
 
   // ==================== 第二幕：高二 ====================
@@ -292,7 +292,7 @@ export const STORY_NODES: StoryNodeDef[] = [
     act: 2,
     order: 5,
     title: '冰原魔球·春季试炼',
-    subtitle: '高二 5 月 · 白凰卫冕学园',
+    subtitle: '高二 5 月 · 南京金陵实验',
     mood: 'sakura',
     triggerType: 'monthly',
     triggerYear: 2,
@@ -304,7 +304,7 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'narrator',
         side: 'center',
-        text: '春季甲子园赛场通道内，白凰学园的紫白队服一尘不染。左投王牌白鸟雪夜静静停下脚步。',
+        text: '全国春季锦标赛赛场通道内，金陵实验的紫白队服一尘不染。左投王牌顾清寒静静停下脚步。',
       },
       {
         speaker: 'r02_shiratori',
@@ -340,7 +340,7 @@ export const STORY_NODES: StoryNodeDef[] = [
       points: { pitching: 25, tactics: 25 },
       reputation: 10,
     },
-    rewardSummary: '投球/战术点各 +25，声望 +10，解锁宿敌【白鸟 雪夜】档案',
+    rewardSummary: '投球/战术点各 +25，声望 +10，解锁宿敌【顾清寒】档案',
   },
   {
     id: 'm06_breakthrough_key',
@@ -361,12 +361,12 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'manager_yuzhi',
         side: 'right',
-        text: '看台应援团也练出了全新节奏！就算面对四万人的甲子园嘘声，也绝对不会让你们心慌！',
+        text: '看台应援团也练出了全新节奏！就算面对四万人的全国总决赛嘘声，也绝对不会让你们心慌！',
       },
       {
         speaker: 'protagonist',
         side: 'left',
-        text: '谢谢大家！今年夏天，不管是黑泽焰还是天城凛，我们都要正面硬碰硬！',
+        text: '谢谢大家！今年夏天，不管是秦烈阳还是沈凌云，我们都要正面硬碰硬！',
       },
     ],
     reward: {
@@ -380,7 +380,7 @@ export const STORY_NODES: StoryNodeDef[] = [
     act: 2,
     order: 7,
     title: '盛夏宿命·东都与帝王',
-    subtitle: '高二 8 月 · 甲子园烈日决战',
+    subtitle: '高二 8 月 · 全国总决赛烈日决战',
     mood: 'summer',
     triggerType: 'monthly',
     triggerYear: 2,
@@ -392,7 +392,7 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'narrator',
         side: 'center',
-        text: '八月蝉鸣震天，甲子园热浪翻涌。东都霸主黑泽焰与大阪王者天城凛同时注视着主角队的入场通道。',
+        text: '八月蝉鸣震天，全国总决赛热浪翻涌。岭南霸主秦烈阳与燕园王者沈凌云同时注视着主角队的入场通道。',
       },
       {
         speaker: 'r03_kurosawa',
@@ -482,12 +482,12 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'r02_shiratori',
         side: 'right',
-        text: '这是我们高中最后的春季甲子园。我为你打磨了一整年最极致的消失滑球——请全力挥棒。',
+        text: '这是我们高中最后的全国春季锦标赛。我为你打磨了一整年最极致的消失滑球——请全力挥棒。',
       },
       {
         speaker: 'protagonist',
         side: 'left',
-        text: '白鸟，这一年我们每一天都在想着怎么打中你的球。今天，就让冰原融化吧！',
+        text: '顾清寒，这一年我们每一天都在想着怎么打中你的球。今天，就让冰原融化吧！',
       },
       {
         speaker: 'manager_zhiqiu',
@@ -506,7 +506,7 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'r02_shiratori',
         side: 'right',
-        text: '你们已成长为最令人敬畏的对手。别停下脚步，夏天的甲子园才是最终舞台。',
+        text: '你们已成长为最令人敬畏的对手。别停下脚步，夏天的全国总决赛才是最终舞台。',
       },
     ],
     reward: {
@@ -520,7 +520,7 @@ export const STORY_NODES: StoryNodeDef[] = [
     id: 'm10_tactician_gift',
     act: 3,
     order: 10,
-    title: '夏甲前夜·棋手的赠礼',
+    title: '全国夏季总决赛前夜·棋手的赠礼',
     subtitle: '高三 6 月 · 棋逢对手的托付',
     mood: 'sunset',
     triggerType: 'monthly',
@@ -531,22 +531,22 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'narrator',
         side: 'center',
-        text: '盛夏出征前夕，夕阳拉长了球场铁丝网的影子。御影理央将一本写满红蓝批注的笔记递了过来。',
+        text: '盛夏出征前夕，夕阳拉长了球场铁丝网的影子。谢知行将一本写满红蓝批注的笔记递了过来。',
       },
       {
         speaker: 'r04_mikage',
         side: 'right',
-        text: '这里面记录着苍龙打线的习性与帝王大阪天城凛 161km/h 速球的配球规律。西京没能走完的路，交给你了。',
+        text: '这里面记录着苍龙打线的习性与北京燕园附中沈凌云 161km/h 速球的配球规律。蓉城七中没能走完的路，交给你了。',
       },
       {
         speaker: 'protagonist',
         side: 'left',
-        text: '御影……这份笔记太沉重了。我一定不会辜负西京和你的期待！',
+        text: '谢知行……这份笔记太沉重了。我一定不会辜负蓉城七中和你的期待！',
       },
       {
         speaker: 'r04_mikage',
         side: 'right',
-        text: '（推了推眼镜轻笑）别误会，我只是想亲眼验证——热血究竟能不能把我的数据模型掀翻在甲子园决赛。',
+        text: '（推了推眼镜轻笑）别误会，我只是想亲眼验证——热血究竟能不能把我的数据模型掀翻在全国总决赛决赛。',
       },
     ],
     reward: {
@@ -571,7 +571,7 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'narrator',
         side: 'center',
-        text: '高三最后的盛夏甲子园。四万名观众的欢呼如雷贯耳，所有宿命在这一月迎来最终清算。',
+        text: '高三最后的盛全国夏季总决赛子园。四万名观众的欢呼如雷贯耳，所有宿命在这一月迎来最终清算。',
       },
       {
         speaker: 'r03_kurosawa',
@@ -593,7 +593,7 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'r03_kurosawa',
         side: 'right',
-        text: '（碰拳大笑）输给你这家伙我心服口服！国中的约定，你替我们实现了啊！',
+        text: '（碰拳大笑）输给你这家伙我心服口服！初中的约定，你替我们实现了啊！',
       },
       {
         speaker: 'r01_amagi',
@@ -611,9 +611,9 @@ export const STORY_NODES: StoryNodeDef[] = [
     reward: {
       reputation: 45,
       protagonistGrowthPoints: 8,
-      badgeTitle: '甲子园宿命传奇',
+      badgeTitle: '全国总决赛宿命传奇',
     },
-    rewardSummary: '声望 +45，主角自由成长点 +8，纪念徽章【甲子园宿命传奇】',
+    rewardSummary: '声望 +45，主角自由成长点 +8，纪念徽章【全国总决赛宿命传奇】',
   },
   {
     id: 'm12_sunset_homerun',
@@ -630,7 +630,7 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'narrator',
         side: 'center',
-        text: '毕业前夕的黄昏球场，晚风送来四封来自全国各地的致意——天城的职棒战书、白鸟的明信片、御影的球探寄语，还有校门口喊着“再打一球”的黑泽焰。',
+        text: '毕业前夕的黄昏球场，晚风送来四封来自全国各地的致意——天城的职棒战书、顾清寒的明信片、谢知行的球探寄语，还有校门口喊着“再打一球”的秦烈阳。',
       },
       {
         speaker: 'r03_kurosawa',

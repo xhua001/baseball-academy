@@ -122,7 +122,7 @@ export const EQUIPMENTS: EquipmentDef[] = [
   },
   {
     id: 'titanium_bat',
-    name: '甲子园合金重棒',
+    name: '巅峰合金重棒',
     slot: 'bat',
     cost: 1200,
     description: '清脆金属击球音，大幅增强长打爆发力！',
@@ -154,7 +154,7 @@ export const EQUIPMENTS: EquipmentDef[] = [
   },
   {
     id: 'victory_charm',
-    name: '必胜达摩护身符',
+    name: '状元红绳平安符',
     slot: 'charm',
     cost: 800,
     description: '祈求全队文武双全、百战百胜。',
@@ -179,10 +179,10 @@ export const EQUIPMENTS: EquipmentDef[] = [
   },
   {
     id: 'heirloom_yuzhi',
-    name: '羽织的星光应援缎带',
+    name: '书瑶的锦绣应援丝带',
     slot: 'charm',
     cost: 0,
-    description: '白羽织毕业赠礼（二周目继承）：激发王牌光环，攻防全面提升。',
+    description: '白书瑶毕业赠礼（二周目继承）：激发王牌光环，攻防全面提升。',
     statBonus: { power: 14, velocity: 5, breaking: 12 },
   },
 ];

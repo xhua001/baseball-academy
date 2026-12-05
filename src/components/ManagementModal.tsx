@@ -137,9 +137,9 @@ export const ManagementModal: React.FC<Props> = ({
                         {def.requireChampionship
                           ? '夺得任意 1 次官方大赛冠军'
                           : def.requireKoshienChampionOrRep
-                            ? `甲子园夺冠或声望 ≥ ${def.requireKoshienChampionOrRep}`
+                            ? `全国赛夺冠或声望 ≥ ${def.requireKoshienChampionOrRep}`
                             : def.requireKoshienAdvanceOrRep
-                              ? `甲子园晋级或声望 ≥ ${def.requireKoshienAdvanceOrRep}`
+                              ? `全国赛晋级或声望 ≥ ${def.requireKoshienAdvanceOrRep}`
                               : `学院声望 ≥ ${def.unlockReputation}`}
                       </div>
                     )}

@@ -677,7 +677,7 @@ export function createExtractionCampSession(
     { id: 'l_forge_2', kind: 'forge', label: '精炼皮革油 ×3', icon: '🛢️', rarity: 'rare', amount: 3 },
   ];
   const dangerLoots: CampLootItem[] = [
-    { id: 'l_ssr_feast', kind: 'consumable', label: year >= 2 ? '甲子园传说圣宴 ×1' : '黄金晋升特餐 ×1', icon: '👑', rarity: 'legendary', refId: year >= 2 ? 'rarity_ssr_banquet' : 'rarity_sr_feast', amount: 1 },
+    { id: 'l_ssr_feast', kind: 'consumable', label: year >= 2 ? '全国冠军庆功圣宴 ×1' : '黄金晋升特餐 ×1', icon: '👑', rarity: 'legendary', refId: year >= 2 ? 'rarity_ssr_banquet' : 'rarity_sr_feast', amount: 1 },
     { id: 'l_trait_1', kind: 'trait', label: '特技秘籍【夺三振博士】(可叠星)', icon: '📜', rarity: 'legendary', refId: 'doctor_k' },
     { id: 'l_exp_big', kind: 'exp', label: `全队魔鬼特训 EXP +${220 * tierScale}`, icon: '🔥', rarity: 'legendary', amount: 220 * tierScale },
   ];

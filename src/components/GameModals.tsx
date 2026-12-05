@@ -1174,7 +1174,7 @@ export const MatchSelectModal: React.FC<{
                 <div className="item-card ssr">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                     <div>
-                      <span className="badge badge-ssr">甲子园单月 3 轮淘汰赛！</span>
+                      <span className="badge badge-ssr">全国赛单月 5 轮淘汰赛！</span>
                       <div style={{ fontSize: 16, fontWeight: 900, marginTop: 4 }}>
                         {bracket.title} ·{' '}
                         {bracket.status === 'champion'
@@ -1247,7 +1247,7 @@ export const MatchSelectModal: React.FC<{
                   </div>
                   <div style={{ fontSize: 11.5, fontWeight: 800, color: '#0369a1' }}>
                     {isKoshienMonth
-                      ? '本月为甲子园专属月'
+                      ? '本月为全国赛专属月'
                       : `本月剩余约战旬位：${openPeriods.length} 场`}
                   </div>
                 </div>
@@ -1313,7 +1313,7 @@ export const MatchSelectModal: React.FC<{
                           {isDefeated
                             ? '🏆 已制霸（不可复战）'
                             : isKoshienMonth
-                              ? '甲子园期间暂不可约'
+                              ? '全国赛期间暂不可约'
                               : openPeriods.length === 0
                                 ? '本月 3 旬已满'
                                 : '发起练习赛'}

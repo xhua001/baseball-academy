@@ -878,8 +878,8 @@ export function applyMatchRewards(
   if (match.playerWon && match.tournament !== 'practice' && !isKoshienManaged) {
     const labelMap: Record<MatchTournamentType, string> = {
       practice: '练习赛',
-      spring: '春季甲子园',
-      summer: '夏季全国甲子园',
+      spring: '春季锦标赛',
+      summer: '全国夏季总决赛',
       national_day: '10月国庆赛会',
       new_year: '1月新年全国杯',
     };

@@ -134,7 +134,7 @@ export const CONSUMABLES: ConsumableDef[] = [
   },
   {
     id: 'rarity_ssr_banquet',
-    name: '甲子园传说圣宴',
+    name: '全国冠军庆功圣宴',
     icon: '👑',
     category: 'rarity',
     cost: 2600,

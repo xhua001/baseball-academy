@@ -89,7 +89,7 @@ export const PITCH_ARSENAL: PitchDef[] = [
     strikeoutBonus: 0.048,
     sluggingSuppress: 0.042,
     isLegendary: true,
-    description: '白鸟雪夜同款传奇魔球，三振与长打压制全维度拉满！',
+    description: '顾清寒同款传奇魔球，三振与长打压制全维度拉满！',
   },
 ];
 

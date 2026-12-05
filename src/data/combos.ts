@@ -123,7 +123,7 @@ export const COMBOS: ComboDef[] = [
   },
   {
     id: 'cheering_anthem',
-    name: '甲子园应援圣曲',
+    name: '全国赛应援圣曲',
     facilityIds: ['music_room', 'pro_stadium', 'sakura_tree'],
     bonusPoints: { tactics: 7, stamina: 4 },
     incomeBonus: 140,
@@ -259,7 +259,7 @@ export const COMBOS: ComboDef[] = [
     incomeBonus: 240,
     fatigueReduction: 3,
     reputationBonus: 11,
-    description: '白羽织企划的超人气校园周边区，商业价值拉满！',
+    description: '白书瑶企划的超人气校园周边区，商业价值拉满！',
   },
 ];
 

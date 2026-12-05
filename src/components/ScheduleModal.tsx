@@ -25,9 +25,9 @@ const PERIODS: MonthPeriod[] = ['early', 'mid', 'late'];
 function getOfficialBadges(month: number): string[] {
   const list: string[] = [];
   if (month === 4) list.push('🏃 校运会(上旬)');
-  if (month === 5) list.push('🌸 春季甲子园(3轮)');
+  if (month === 5) list.push('🌸 全国春季锦标赛(5轮)');
   if (month === 7) list.push('📝 期中考试');
-  if (month === 8) list.push('☀️ 夏季甲子园(3轮)');
+  if (month === 8) list.push('☀️ 全国夏季总决赛(5轮)');
   if (month === 10) list.push('🎆 国庆赛会(中旬)');
   if (month === 12) list.push('📝 期末考试');
   return list;
@@ -178,7 +178,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
               <div className="schedule-month-head">
                 <b>{m}月</b>
                 <span className="schedule-month-status">
-                  {m === 5 || m === 8 ? '甲子园' : isCur ? '本月' : isPast ? '已过' : '3旬可约'}
+                  {m === 5 || m === 8 || m === 10 || m === 1 ? '全国赛' : isCur ? '本月' : isPast ? '已过' : '3旬可约'}
                 </span>
               </div>
 

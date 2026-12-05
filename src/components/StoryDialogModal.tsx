@@ -27,7 +27,7 @@ const MOOD_META: Record<
     icon: '🌸',
   },
   summer: {
-    label: '烈日甲子园',
+    label: '烈日全国赛场',
     gradient: 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 45%, #fef3c7 100%)',
     icon: '☀️',
   },

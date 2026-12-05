@@ -32,3 +32,9 @@ ios/App/App/public/
 npm-debug.log*
 Thumbs.db
 desktop.ini
+
+# Generated video build intermediates & large rendered MP4s
+scripts/video/assets_captured/
+scripts/video/audio_out/
+scripts/video/qa_frames/
+releases/**/*.mp4

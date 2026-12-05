@@ -965,7 +965,7 @@ export const App: React.FC = () => {
             onClick={() => setOpenModal('bracket')}
           >
             <div style={{ fontWeight: 900, color: '#9a3412' }}>
-              🏟️ 甲子园第 {state.activeBracket.currentRound} 轮
+              🏟️ 全国赛第 {state.activeBracket.currentRound} 轮
             </div>
             <div style={{ fontSize: 11, fontWeight: 700 }}>{state.activeBracket.title}</div>
           </div>

@@ -138,7 +138,7 @@ export const SPONSORS: SponsorDef[] = [
   },
   {
     id: 'sp_koshien_broadcast',
-    name: '全国甲子园官方转播',
+    name: '全国高中棒球官方转播',
     icon: '🌟',
     tier: 4,
     tierLabel: 'T4 全国财团',
@@ -147,7 +147,7 @@ export const SPONSORS: SponsorDef[] = [
     baseMonthlyFunds: 1500,
     matchFundsBonusPct: 30,
     monthlyPoints: { batting: 14, pitching: 14, stamina: 14, tactics: 14 },
-    description: '夺得甲子园冠军或声望≥150 解锁；比赛奖金 +30%、全 4 类点数各 +14。',
+    description: '夺得全国总决赛冠军或声望≥150 解锁；比赛奖金 +30%、全 4 类点数各 +14。',
   },
 ];
 

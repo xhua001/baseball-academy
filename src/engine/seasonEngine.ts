@@ -20,6 +20,9 @@ import {
   generateTeammate,
   getTeamRating,
   ALL_POSITIONS,
+  DEFAULT_SCHOOL_NAME,
+  EASTER_EGG_BONUS_FUNDS,
+  EASTER_EGG_EQUIPMENT_SET,
 } from './protagonist';
 import {
   computeMonthlyCampusSummary,
@@ -82,21 +85,30 @@ export function createNewGameState(
     ? [...ngPlus.heirloomEquipmentIds]
     : [];
 
-  // Auto-equip first heirloom on protagonist if available in NG+
-  if (inheritedEquipment.length > 0 && protagonist.equipmentIds.length < 2) {
+  const starterEquipment = protagonist.isEasterEggSSR
+    ? Array.from(new Set([...EASTER_EGG_EQUIPMENT_SET, ...inheritedEquipment]))
+    : inheritedEquipment;
+
+  // Auto-equip first heirloom on protagonist if available in NG+ (non-easter-egg)
+  if (!protagonist.isEasterEggSSR && inheritedEquipment.length > 0 && protagonist.equipmentIds.length < 2) {
     protagonist.equipmentIds.push(inheritedEquipment[0]);
   }
 
+  const resolvedSchoolName = schoolName.trim() || DEFAULT_SCHOOL_NAME;
+
   const state: GameState = {
     version: 1,
-    schoolName: schoolName.trim() || '青空棒球学院',
+    schoolName: resolvedSchoolName,
     year: 1,
     month: 9, // Academic year starts in September (高一 9月入学)
     totalMonthsElapsed: 0, // 0..35 (36 months = 3 high school years: 9月..次年8月)
     dayProgress: 0,
     weather: 'autumn',
     gameSpeed: 1,
-    funds: 1600 + (ngPlus?.playthroughCount ? 400 : 0),
+    funds:
+      1600 +
+      (ngPlus?.playthroughCount ? 400 : 0) +
+      (protagonist.isEasterEggSSR ? EASTER_EGG_BONUS_FUNDS : 0),
     reputation: 10,
     points: {
       batting: 25,
@@ -116,13 +128,13 @@ export function createNewGameState(
     trainingPreset: 'balanced',
     activeManagerId: 'xiaoxia',
     managers: createInitialManagers(),
-    inventoryEquipment: inheritedEquipment,
+    inventoryEquipment: starterEquipment,
     inventoryConsumables: {},
     trophies: [],
     newsTicker: [
       protagonist.isEasterEggSSR
-        ? `🌟 传说级 SSR 双刀流王牌【华堂堂】入学 ${schoolName || '青空棒球学院'}！全国高校震动！`
-        : `🌸 新学期樱花盛开！${protagonist.name} 正式加入棒球队，高中三年梦想启程！`,
+        ? `🌟 传说级 SSR 双刀流王牌【华堂堂】入学 ${resolvedSchoolName}！获赠启动资金 +¥${EASTER_EGG_BONUS_FUNDS} 与巅峰四件套装备！`
+        : `🌸 新学期启程！${protagonist.name} 正式加入 ${resolvedSchoolName} 棒球队，向全国夏季总决赛出发！`,
     ],
     graduated: false,
     freePlayMode: false,
@@ -138,7 +150,7 @@ export function createNewGameState(
     hasAdvancedKoshien: false,
     playthroughNumber: (ngPlus?.playthroughCount ?? 0) + 1,
     storyState: createInitialStoryState(),
-    equipmentStars: Object.fromEntries(inheritedEquipment.map((id) => [id, 1])),
+    equipmentStars: Object.fromEntries(starterEquipment.map((id) => [id, 1])),
     forgeMaterials: 4,
     lineupPresets: createDefaultLineupPresets(roster),
     activeLineupPresetIdx: 0,
@@ -162,7 +174,7 @@ export function getTournamentForMonth(
   if (month === 10) {
     const pool = RIVAL_SCHOOLS.filter((r) => r.tier === 'national_day');
     const rival = pool[Math.min(pool.length - 1, yearIdx)] || pool[0];
-    return { type: 'national_day', title: `高${year}年 10月国庆全国赛会`, rival };
+    return { type: 'national_day', title: `高${year}年 10月全国国庆杯`, rival };
   }
   if (month === 1) {
     const pool = RIVAL_SCHOOLS.filter((r) => r.tier === 'new_year');
@@ -172,12 +184,12 @@ export function getTournamentForMonth(
   if (month === 5) {
     const pool = RIVAL_SCHOOLS.filter((r) => r.tier === 'spring');
     const rival = pool[Math.min(pool.length - 1, yearIdx)] || pool[0];
-    return { type: 'spring', title: `高${year}年 春季选拔甲子园`, rival };
+    return { type: 'spring', title: `高${year}年 全国春季高中棒球锦标赛`, rival };
   }
   if (month === 8) {
     const pool = RIVAL_SCHOOLS.filter((r) => r.tier === 'summer');
     const rival = pool[Math.min(pool.length - 1, yearIdx)] || pool[0];
-    return { type: 'summer', title: `高${year}年 夏季全国甲子园`, rival };
+    return { type: 'summer', title: `高${year}年 全国夏季高中棒球总决赛`, rival };
   }
   return null;
 }
@@ -630,10 +642,10 @@ export function isSlotBlockedByOfficialEvent(
   month: number,
   period: MonthPeriod
 ): string | null {
-  if (month === 10) return '10 月为国庆全国赛会（32 进 1 专属月），请预约其他月份！';
+  if (month === 10) return '10 月为全国国庆杯（32 进 1 专属月），请预约其他月份！';
   if (month === 1) return '1 月为新年全国杯（32 进 1 专属月），请预约其他月份！';
-  if (month === 5) return '5 月为春季甲子园（32 进 1 专属月），请预约其他月份！';
-  if (month === 8) return '8 月为夏季全国甲子园（32 进 1 专属月），请预约其他月份！';
+  if (month === 5) return '5 月为全国春季锦标赛（32 进 1 专属月），请预约其他月份！';
+  if (month === 8) return '8 月为全国夏季总决赛（32 进 1 专属月），请预约其他月份！';
   if (month === 4 && period === 'early') {
     return '4 月上旬已安排校运会，可预约 4 月中旬或下旬练习赛！';
   }
@@ -766,10 +778,10 @@ const TOURNAMENT_MONTH_MAP: Record<MajorTournamentType, 10 | 1 | 5 | 8> = {
 };
 
 const TOURNAMENT_TITLE_MAP: Record<MajorTournamentType, string> = {
-  national_day: '10月国庆全国赛会',
+  national_day: '10月全国国庆杯',
   new_year: '1月新年全国杯',
-  spring: '春季选拔甲子园',
-  summer: '夏季全国甲子园',
+  spring: '全国春季锦标赛',
+  summer: '全国夏季总决赛',
 };
 
 export function createKoshienBracket(
@@ -954,7 +966,7 @@ export function advanceKoshienBracket(
     });
     addConsumableToInventory(state, 'rarity_ssr_banquet', 1);
     state.newsTicker.unshift(
-      `🏆🏆 历史时刻！${state.schoolName} 过关斩将勇夺【${bracket.title}】32强总冠军！！获赠【👑 甲子园传说圣宴】×1！`
+      `🏆🏆 历史时刻！${state.schoolName} 过关斩将勇夺【${bracket.title}】32强总冠军！！获赠【👑 全国冠军庆功圣宴】×1！`
     );
     return { finished: true, champion: true, roundName, fatigueRecovered: 0 };
   }

@@ -39,13 +39,22 @@ const FIELD_ONLY_POSITIONS: Position[] = [
 ];
 
 export const EASTER_EGG_NAME = '华堂堂';
+export const DEFAULT_SCHOOL_NAME = '上海申江中学';
+export const DEFAULT_PROTAGONIST_NAME = '陆明轩';
+export const EASTER_EGG_BONUS_FUNDS = 5000;
+export const EASTER_EGG_EQUIPMENT_SET: readonly string[] = [
+  'titanium_bat',
+  'ace_glove',
+  'light_cleats',
+  'victory_charm',
+];
 
 export function isEasterEggName(name: string): boolean {
   return name.trim() === EASTER_EGG_NAME;
 }
 
 export function createProtagonist(config: ProtagonistConfig): Player {
-  const cleanName = config.name.trim() || '青空翼';
+  const cleanName = config.name.trim() || DEFAULT_PROTAGONIST_NAME;
   const easterEgg = isEasterEggName(cleanName);
   const explicitPortrait =
     config.portraitId && PLAYER_ARTWORK.some((a) => a.id === config.portraitId)
@@ -88,7 +97,7 @@ export function createProtagonist(config: ProtagonistConfig): Player {
       fatigue: 0,
       morale: 100,
       traits: ['dual_legend', 'absolute_ace', 'power_hitter'],
-      equipmentIds: [],
+      equipmentIds: [...EASTER_EGG_EQUIPMENT_SET],
       suspendedMonths: 0,
       battingOrder: 4, // 四棒核心强打 + 先发王牌投手双刀流！
       isStartingPitcher: true,

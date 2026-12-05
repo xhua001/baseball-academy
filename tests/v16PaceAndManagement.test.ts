@@ -116,7 +116,7 @@ describe('v1.6.0 Pace Guard, Sponsors & Club Activities', () => {
     // Advance into October (National Day 32-team tournament)
     advanceOneMonth(state);
     const octPending = getPendingMatchesForCurrentMonth(state);
-    expect(octPending.some((label) => label.includes('国庆全国赛会'))).toBe(true);
+    expect(octPending.some((label) => label.includes('全国国庆杯'))).toBe(true);
   });
 
   it('migrates legacy saves missing v1.6 sponsor and activity fields cleanly', () => {

@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Position, ProtagonistConfig } from '../engine/types';
-import { isEasterEggName, ALL_POSITIONS } from '../engine/protagonist';
+import {
+  isEasterEggName,
+  ALL_POSITIONS,
+  DEFAULT_SCHOOL_NAME,
+  DEFAULT_PROTAGONIST_NAME,
+} from '../engine/protagonist';
 import { HAIR_COLORS, UNIFORMS } from '../data/traits';
 import { PLAYER_ARTWORK } from '../data/playerArtwork';
 import { protagonistArtworkId } from '../engine/portraitAssignment';
@@ -29,8 +34,8 @@ const HAIRSTYLES = ['队帽短发', '朝天碎发', '侧分', '蓬松卷发', '�
 const HAIR_COLOR_NAMES = ['墨黑', '栗棕', '琥珀金', '深海蓝', '绯红', '星紫'];
 
 export const ProtagonistCreator: React.FC<Props> = ({ onConfirm, onBack }) => {
-  const [schoolName, setSchoolName] = useState('青空棒球学院');
-  const [name, setName] = useState('青空翼');
+  const [schoolName, setSchoolName] = useState(DEFAULT_SCHOOL_NAME);
+  const [name, setName] = useState(DEFAULT_PROTAGONIST_NAME);
   const [position, setPosition] = useState<Position>('P');
   const [hairStyle, setHairStyle] = useState(0);
   const [hairColor, setHairColor] = useState(HAIR_COLORS[0]);
@@ -97,7 +102,7 @@ export const ProtagonistCreator: React.FC<Props> = ({ onConfirm, onBack }) => {
                 appearance={appearance}
                 position={position}
                 portraitId={effectivePortraitId}
-                name={name.trim() || '青空翼'}
+                name={name.trim() || DEFAULT_PROTAGONIST_NAME}
                 isSSR={easterEgg}
                 size={132}
               />
@@ -128,7 +133,7 @@ export const ProtagonistCreator: React.FC<Props> = ({ onConfirm, onBack }) => {
             </div>
 
             <div style={{ fontWeight: 900, fontSize: 16 }}>
-              {name.trim() || '青空翼'}
+              {name.trim() || DEFAULT_PROTAGONIST_NAME}
             </div>
 
             {easterEgg ? (
@@ -136,6 +141,9 @@ export const ProtagonistCreator: React.FC<Props> = ({ onConfirm, onBack }) => {
                 <span className="badge badge-ssr">🌟 SSR 双刀流传奇彩蛋！</span>
                 <div style={{ fontSize: 11, fontWeight: 800, color: '#b45309' }}>
                   球速155km · 力量94 · 巧打92
+                </div>
+                <div style={{ fontSize: 10.5, fontWeight: 800, color: '#dc2626' }}>
+                  🎁 额外获赠：资金 +¥5,000 + 巅峰四件套装备！
                 </div>
               </div>
             ) : (
@@ -152,7 +160,7 @@ export const ProtagonistCreator: React.FC<Props> = ({ onConfirm, onBack }) => {
               style={{ width: '100%' }}
               onClick={() =>
                 onConfirm(schoolName, {
-                  name: name.trim() || '青空翼',
+                  name: name.trim() || DEFAULT_PROTAGONIST_NAME,
                   gender: 'male',
                   appearance,
                   position: easterEgg ? 'P' : position,

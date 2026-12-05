@@ -95,7 +95,7 @@ describe('v1.8 Main Storyline & Lifelong Rivals', () => {
 
   it('records head-to-head W/L stats and win/loss reactions against lifelong rival schools', () => {
     const st = makeTestState();
-    expect(getRivalForSchool('summer_emperor')?.name).toBe('天城 凛');
+    expect(getRivalForSchool('summer_emperor')?.name).toBe('沈凌云');
     expect(getRivalForSchool('river_side')).toBeNull();
 
     const r1 = recordRivalMatchResult(st, 'summer_emperor', false);
@@ -138,8 +138,8 @@ describe('v1.8 Main Storyline & Lifelong Rivals', () => {
   });
 
   it('makes R03 (summer_dragon) and spring_kurogane reachable in 32-team semifinals and aligns ace names', () => {
-    expect(RIVAL_MAP['summer_dragon'].aceName).toBe('黑泽 焰');
-    expect(RIVAL_MAP['summer_emperor'].aceName).toBe('天城 凛');
+    expect(RIVAL_MAP['summer_dragon'].aceName).toBe('秦烈阳');
+    expect(RIVAL_MAP['summer_emperor'].aceName).toBe('沈凌云');
 
     const st = makeTestState();
     st.activeBracket = createKoshienBracket(st, 'summer');
