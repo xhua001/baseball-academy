@@ -13,6 +13,16 @@ import {
   signSponsor,
 } from '../engine/managementEngine';
 import { audioEngine } from '../engine/audioEngine';
+import {
+  CityTourSession,
+  NegotiationCardId,
+  NegotiationSession,
+  applyCityTourRewards,
+  createCityTourSession,
+  createNegotiationSession,
+  playNegotiationCard,
+  stepCityTour,
+} from '../engine/v3MinigamesEngine';
 
 interface Props {
   state: GameState;
@@ -28,6 +38,8 @@ export const ManagementModal: React.FC<Props> = ({
   onClose,
 }) => {
   const [tab, setTab] = useState<'sponsors' | 'activities'>('sponsors');
+  const [negotiation, setNegotiation] = useState<NegotiationSession | null>(null);
+  const [cityTour, setCityTour] = useState<CityTourSession | null>(null);
   const maxSlots = getMaxSponsorSlots(state);
   const signedList = getSignedSponsors(state);
   const spSummary = computeMonthlySponsorSummary(state);
@@ -159,33 +171,82 @@ export const ManagementModal: React.FC<Props> = ({
                         解除合作（保留等级）
                       </button>
                     ) : (
-                      <button
-                        className="btn btn-sm btn-primary"
-                        disabled={!unlocked || signedList.length >= maxSlots}
-                        onClick={() => {
-                          const res = signSponsor(state, def.id);
-                          if (res.ok) {
-                            audioEngine.playSfx('levelup');
-                            onUpdateState();
-                            onNotify(`🤝 已签约赞助商【${def.name}】！`);
-                          } else if (res.error) {
-                            onNotify(res.error);
-                          }
-                        }}
-                      >
-                        {!unlocked
-                          ? '未解锁'
-                          : signedList.length >= maxSlots
-                            ? `席位已满 (${signedList.length}/${maxSlots})`
-                            : '✅ 签约合作'}
-                      </button>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          className="btn btn-sm btn-gold"
+                          style={{ flex: 1.4 }}
+                          disabled={!unlocked || signedList.length >= maxSlots}
+                          onClick={() => {
+                            audioEngine.playSfx('click');
+                            setNegotiation(createNegotiationSession(state, def.id));
+                          }}
+                        >
+                          {!unlocked
+                            ? '未解锁'
+                            : signedList.length >= maxSlots
+                              ? `席位已满 (${signedList.length}/${maxSlots})`
+                              : '🃏 谈判签约'}
+                        </button>
+                        {unlocked && signedList.length < maxSlots && (
+                          <button
+                            className="btn btn-sm btn-light"
+                            onClick={() => {
+                              const res = signSponsor(state, def.id);
+                              if (res.ok) {
+                                audioEngine.playSfx('levelup');
+                                onUpdateState();
+                                onNotify(`🤝 已快速签约赞助商【${def.name}】！`);
+                              } else if (res.error) {
+                                onNotify(res.error);
+                              }
+                            }}
+                          >
+                            ⚡ 快签
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 );
               })}
             </div>
           ) : (
-            <div className="grid-cards">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {/* Featured Shanghai 4x4 City Tour Exploration Minigame */}
+              <div
+                className="item-card"
+                style={{
+                  background: 'linear-gradient(135deg, #ecfeff 0%, #fef9c3 100%)',
+                  border: '2px solid #0ea5e9',
+                  display: 'flex',
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 900, fontSize: 14, color: '#0369a1' }}>
+                    🚌 申城巡回拉票 · 4×4 上海地标探索小游戏（v3.0 新增）
+                  </div>
+                  <div style={{ fontSize: 11.5, color: '#334155', marginTop: 2 }}>
+                    带队走遍外滩、南京路、徐家汇体育公园等申城地标（6 步自由探索），赢取丰厚资金、声望、训练点与锻造砥石！
+                  </div>
+                </div>
+                <button
+                  className="btn btn-sm btn-primary"
+                  disabled={remainActs <= 0}
+                  onClick={() => {
+                    audioEngine.playSfx('click');
+                    setCityTour(createCityTourSession());
+                  }}
+                >
+                  {remainActs <= 0 ? '本月活动次数已用完' : '🗺️ 出发探索（消耗 1 次活动）'}
+                </button>
+              </div>
+
+              <div className="grid-cards">
               {CLUB_ACTIVITIES.map((act) => {
                 const cd = state.activityCooldowns?.[act.id] ?? 0;
                 const lackRep = Boolean(act.minReputation && state.reputation < act.minReputation);
@@ -254,10 +315,203 @@ export const ManagementModal: React.FC<Props> = ({
                   </div>
                 );
               })}
+              </div>
             </div>
           )}
         </div>
       </div>
+
+      {/* SPONSOR NEGOTIATION CARD TABLE OVERLAY */}
+      {negotiation && (
+        <div className="modal-backdrop" style={{ zIndex: 110 }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-panel" style={{ maxWidth: 680 }}>
+            <div className="modal-header" style={{ background: 'linear-gradient(90deg, #1e3a8a, #ca8a04)' }}>
+              <h2>🃏 王牌谈判桌 · {negotiation.sponsorName}</h2>
+              <button className="btn btn-sm btn-light" onClick={() => setNegotiation(null)}>
+                关闭
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontWeight: 800, fontSize: 13 }}>
+                <span className="badge badge-ssr">满意值 {negotiation.satisfaction}/100</span>
+                <span className="badge badge-sr">
+                  总裁耐心 {'❤️'.repeat(Math.max(0, negotiation.patience))} ({negotiation.patience}/5)
+                </span>
+                <span className="badge badge-r">
+                  签约金倍率 ×{negotiation.bonusMultiplier.toFixed(2)}
+                </span>
+              </div>
+
+              <div className="stat-bar-track" style={{ height: 12 }}>
+                <div
+                  className="stat-bar-fill"
+                  style={{
+                    width: `${Math.min(100, negotiation.satisfaction)}%`,
+                    background: 'linear-gradient(90deg, #f59e0b, #16a34a)',
+                  }}
+                />
+              </div>
+
+              {negotiation.status === 'active' ? (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
+                  {(
+                    [
+                      ['trophy', '🏆 亮出战绩奖杯', '稳健 +满意值，耐心 -1'],
+                      ['manager', '💖 经理人公关微笑', '满意 +22，恢复 +1 耐心（限1次）'],
+                      ['jersey', '👕 加码球衣露出', '满意 +30，签约金倍率 +22%'],
+                      ['pressure', '🔥 拍桌极限施压', '倍率 +35%，有概率耐心 -2！'],
+                      ['close', '🤝 见好就收·落笔签约', '按当前档位立刻锁定签约金'],
+                    ] as [NegotiationCardId, string, string][]
+                  ).map(([cid, label, desc]) => (
+                    <button
+                      key={cid}
+                      className={`btn btn-sm ${cid === 'close' ? 'btn-green' : cid === 'pressure' ? 'btn-accent' : 'btn-primary'}`}
+                      disabled={cid === 'manager' && negotiation.managerSmileUsed}
+                      style={{ flexDirection: 'column', alignItems: 'flex-start', padding: '8px 10px', textAlign: 'left' }}
+                      onClick={() => {
+                        const res = playNegotiationCard(negotiation, cid, state);
+                        setNegotiation(res);
+                        if (res.status === 'signed') {
+                          audioEngine.playSfx('levelup');
+                          onUpdateState();
+                          onNotify(`🎉 ${res.sponsorName} 达成 ${res.grade} 级合约，签约金 +¥${res.signingBonusFunds}！`);
+                        } else {
+                          audioEngine.playSfx('click');
+                        }
+                      }}
+                    >
+                      <span style={{ fontWeight: 900 }}>{label}</span>
+                      <span style={{ fontSize: 11, opacity: 0.9, fontWeight: 600 }}>{desc}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <button
+                  className="btn btn-gold"
+                  onClick={() => {
+                    setNegotiation(null);
+                    onUpdateState();
+                  }}
+                >
+                  {negotiation.status === 'signed' ? '🎉 签约完成，返回列表' : '返回赞助商列表'}
+                </button>
+              )}
+
+              <div
+                style={{
+                  background: '#f8fafc',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: 10,
+                  padding: 10,
+                  maxHeight: 130,
+                  overflowY: 'auto',
+                  fontSize: 12,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
+                {negotiation.logs.map((ln, i) => (
+                  <div key={i}>{ln}</div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SHANGHAI 4x4 CITY TOUR EXPLORATION OVERLAY */}
+      {cityTour && (
+        <div className="modal-backdrop" style={{ zIndex: 110 }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-panel" style={{ maxWidth: 720 }}>
+            <div className="modal-header" style={{ background: 'linear-gradient(90deg, #0369a1, #0f766e)' }}>
+              <h2>🚌 申城巡回拉票 · 4×4 上海地标探索</h2>
+              <span className="badge badge-ssr">剩余步数 {cityTour.stepsLeft}/6</span>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 12, fontWeight: 800 }}>
+                <span>💰 已获经费 ¥{cityTour.totalFunds}</span>
+                <span>⭐ 已获声望 +{cityTour.totalRep}</span>
+                <span>📚 训练点 +{cityTour.totalPoints}</span>
+                <span>🪨 锻造砥石 +{cityTour.totalMaterials}</span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+                {cityTour.tiles.map((t) => {
+                  const isMe = t.x === cityTour.playerX && t.y === cityTour.playerY;
+                  const adj = Math.abs(t.x - cityTour.playerX) + Math.abs(t.y - cityTour.playerY) === 1;
+                  const canMove = !cityTour.finished && adj && cityTour.stepsLeft > 0;
+                  return (
+                    <button
+                      key={`${t.x}-${t.y}`}
+                      disabled={!canMove}
+                      onClick={() => {
+                        audioEngine.playSfx('click');
+                        setCityTour(stepCityTour(cityTour, t.x, t.y));
+                      }}
+                      style={{
+                        padding: '10px 6px',
+                        borderRadius: 10,
+                        border: isMe
+                          ? '2.5px solid #f59e0b'
+                          : canMove
+                            ? '2px solid #0284c7'
+                            : '1.5px solid #cbd5e1',
+                        background: isMe
+                          ? '#fef08a'
+                          : t.visited
+                            ? '#e2e8f0'
+                            : canMove
+                              ? '#e0f2fe'
+                              : '#f8fafc',
+                        cursor: canMove ? 'pointer' : 'default',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: 2,
+                      }}
+                    >
+                      <span style={{ fontSize: 18 }}>{isMe ? '⚾' : t.visited ? '✓' : t.icon}</span>
+                      <span style={{ fontSize: 11, fontWeight: 800, color: '#0f172a' }}>{t.landmark}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div
+                style={{
+                  background: '#f8fafc',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: 10,
+                  padding: 8,
+                  maxHeight: 96,
+                  overflowY: 'auto',
+                  fontSize: 12,
+                }}
+              >
+                {cityTour.logs.map((ln, i) => (
+                  <div key={i}>{ln}</div>
+                ))}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button
+                  className="btn btn-sm btn-green"
+                  onClick={() => {
+                    const summary = applyCityTourRewards(state, cityTour);
+                    audioEngine.playSfx('levelup');
+                    setCityTour(null);
+                    onUpdateState();
+                    onNotify(summary);
+                  }}
+                >
+                  {cityTour.finished ? '🎉 满载返校领取奖励' : '提前结束并带回当前收获'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -85,6 +85,8 @@ import { ManagementModal } from './components/ManagementModal';
 import { StoryDialogModal } from './components/StoryDialogModal';
 import { StoryLogModal } from './components/StoryLogModal';
 import { TrainingCampModal } from './components/TrainingCampModal';
+import { WorldCupDreamTeamModal } from './components/WorldCupDreamTeamModal';
+import { MemorialGalleryModal } from './components/MemorialGalleryModal';
 import {
   acquireOrUpgradeEquipmentStar,
   applyLineupPreset,
@@ -135,6 +137,8 @@ export const App: React.FC = () => {
     | 'management'
     | 'story_log'
     | 'camp'
+    | 'world_cup'
+    | 'cg_gallery'
   >(null);
   const [activeStoryModal, setActiveStoryModal] = useState<{
     node: StoryNodeDef;
@@ -869,6 +873,15 @@ export const App: React.FC = () => {
               </button>
             );
           })()}
+          {(state.year === 3 || state.championshipsCount >= 1) && (
+            <button
+              className="btn btn-sm btn-gold"
+              style={{ minHeight: 28, padding: '2px 9px', border: '1.5px solid #dc2626' }}
+              onClick={() => setOpenModal('world_cup')}
+            >
+              🌍 U18世界赛
+            </button>
+          )}
           <button
             className="btn btn-sm btn-light"
             style={{ minHeight: 28, padding: '2px 8px' }}
@@ -1151,6 +1164,9 @@ export const App: React.FC = () => {
               <span className="hud-schedule-dot" aria-label="有新主线或宿敌记录" />
             )}
           </button>
+          <button className="btn btn-light" onClick={() => setOpenModal('cg_gallery')}>
+            📸 相册
+          </button>
         </div>
 
         <div className="ticker-box">{state.newsTicker[0] || '⚾ 青春全垒打：向全国冠军出发！'}</div>
@@ -1231,6 +1247,22 @@ export const App: React.FC = () => {
           node={activeStoryModal.node}
           isReplay={activeStoryModal.isReplay}
           extraLines={activeStoryModal.extraLines}
+          onApplyOpeningChoice={(choiceId) => {
+            if (choiceId === 'passion') {
+              for (const p of state.roster) p.morale = Math.min(100, p.morale + 15);
+              if (state.managers.xiaoxia) state.managers.xiaoxia.affection = Math.min(100, state.managers.xiaoxia.affection + 10);
+              showToast('🔥 誓言生效：全队士气 +15，林小夏好感 +10！');
+            } else if (choiceId === 'tactics') {
+              state.points.tactics += 20;
+              if (state.managers.zhiqiu) state.managers.zhiqiu.affection = Math.min(100, state.managers.zhiqiu.affection + 10);
+              showToast('📊 誓言生效：战术点 +20，苏知秋好感 +10！');
+            } else if (choiceId === 'fame') {
+              state.reputation += 10;
+              if (state.managers.yuzhi) state.managers.yuzhi.affection = Math.min(100, state.managers.yuzhi.affection + 10);
+              showToast('✨ 誓言生效：声望 +10，白书瑶好感 +10！');
+            }
+            setState({ ...state });
+          }}
           onFinish={() => {
             if (!activeStoryModal.isReplay) {
               const { state: nextSt, appliedRewardText } = completeStoryNode(
@@ -1655,6 +1687,21 @@ export const App: React.FC = () => {
           }}
           onDismiss={() => setEventQueue((q) => q.slice(1))}
         />
+      )}
+
+      {/* U18 WORLD CUP DREAM TEAM MODAL */}
+      {openModal === 'world_cup' && (
+        <WorldCupDreamTeamModal
+          state={state}
+          onUpdateState={() => setState({ ...state })}
+          onNotify={showToast}
+          onClose={() => setOpenModal(null)}
+        />
+      )}
+
+      {/* MEMORIAL CG GALLERY MODAL */}
+      {openModal === 'cg_gallery' && (
+        <MemorialGalleryModal onClose={() => setOpenModal(null)} />
       )}
 
       {/* 3-YEAR GRADUATION CEREMONY MODAL */}

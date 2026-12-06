@@ -16,6 +16,11 @@ import { CONSUMABLES, CONSUMABLE_MAP } from '../data/consumables';
 import { MANAGERS, MANAGER_GIFTS, MANAGER_MAP } from '../data/managers';
 import { PRACTICE_RIVAL_COUNT, RIVAL_SCHOOLS } from '../data/rivals';
 import { EQUIPMENTS, TRAINING_PRESETS, TRAITS } from '../data/traits';
+import {
+  MEMORIAL_CGS,
+  generateProDraftReport,
+  unlockMemorialCg,
+} from '../engine/v3MinigamesEngine';
 import { getFacilityComboOpportunities } from '../engine/campusEngine';
 import {
   MAX_PLAYER_LEVEL,
@@ -1470,17 +1475,65 @@ export const GraduationModal: React.FC<{
               <div style={{ fontSize: 12.5 }}>{report.protagonistDestination}</div>
             </div>
 
-            {mgr && (
-              <div className="item-card ssr" style={{ gap: 4 }}>
-                <div style={{ fontWeight: 900, color: '#be123c', fontSize: 13 }}>
-                  💖 经理人专属结局 · 《{mgr.endingTitle}》
+            {mgr && (() => {
+              const cgDef = MEMORIAL_CGS.find((c) => c.managerId === mgr.id);
+              if (cgDef) unlockMemorialCg(cgDef.id);
+              const cgSrc = cgDef
+                ? cgDef.imageUrl.startsWith('./')
+                  ? `${import.meta.env.BASE_URL}${cgDef.imageUrl.slice(2)}`
+                  : cgDef.imageUrl
+                : null;
+              return (
+                <div className="item-card ssr" style={{ gap: 6 }}>
+                  <div style={{ fontWeight: 900, color: '#be123c', fontSize: 13 }}>
+                    💖 经理人专属告白结局 · 《{mgr.endingTitle}》
+                  </div>
+                  {cgSrc && (
+                    <img
+                      src={cgSrc}
+                      alt={cgDef?.title}
+                      style={{
+                        width: '100%',
+                        maxHeight: 155,
+                        objectFit: 'cover',
+                        borderRadius: 10,
+                        border: '2px solid #f59e0b',
+                      }}
+                    />
+                  )}
+                  <p style={{ margin: 0, fontSize: 11.5, lineHeight: 1.5 }}>{mgr.endingText}</p>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: '#b45309' }}>
+                    🎁 二周目继承解锁：【{mgr.heirloomName}】· 告白纪念 CG 已永久收入「📸 青春相册」！
+                  </div>
                 </div>
-                <p style={{ margin: 0, fontSize: 11.5, lineHeight: 1.5 }}>{mgr.endingText}</p>
-                <div style={{ fontSize: 11, fontWeight: 800, color: '#b45309' }}>
-                  🎁 二周目继承解锁：【{mgr.heirloomName}】
-                </div>
+              );
+            })()}
+
+            {/* Graduation Pro Baseball Draft Report */}
+            <div className="item-card" style={{ gap: 4 }}>
+              <div style={{ fontWeight: 900, color: '#0f766e', fontSize: 12.5 }}>
+                🏆 毕业职棒选秀与名校去向快报
               </div>
-            )}
+              {generateProDraftReport(state.roster).map((d, i) => (
+                <div
+                  key={i}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: 11,
+                    color: '#334155',
+                    gap: 6,
+                  }}
+                >
+                  <span>
+                    <strong>{d.playerName}</strong> ({d.position}) · {d.destination}
+                  </span>
+                  <span style={{ fontWeight: 800, color: '#b45309', whiteSpace: 'nowrap' }}>
+                    {d.pickLabel}
+                  </span>
+                </div>
+              ))}
+            </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap', marginTop: 'auto' }}>
               <button className="btn btn-sm btn-light" onClick={onContinueFreePlay}>

@@ -35,23 +35,23 @@ type Season = {
 };
 
 const green: Season = {
-  sky: '#a2d1db', air: '#f1e8ce', ridge: '#aabfb7', hills: '#91ada6', town: '#899fa1',
-  water: '#adcfc7', meadow: '#bdcba4', meadowDetail: '#aabf99',
-  lawn: ['#b1ca90', '#b5cd95', '#acc68b'], sprout: '#86a67a',
-  hedge: '#658d77', hedgeLight: '#9bb47e',
+  sky: '#5fb6e5', air: '#e8f4e8', ridge: '#7eb2a8', hills: '#5c9d89', town: '#68869a',
+  water: '#60b8d8', meadow: '#8fc07a', meadowDetail: '#7bb068',
+  lawn: ['#7fbf62', '#87c66a', '#75b559'], sprout: '#589748',
+  hedge: '#3e7b56', hedgeLight: '#76b569',
 };
 const seasons: Record<WeatherType, Season> = {
   sunny: green,
-  sakura: { ...green, air: '#f5e8d6', hedgeLight: '#e9a9ad' },
-  autumn: { ...green, sky: '#b1cbd7', air: '#f7e1b8', meadow: '#d6c59a',
-    meadowDetail: '#c3b88c', lawn: ['#c7be83','#cec58b','#c2bb80'],
-    sprout: '#aaa16d', hedge: '#9c8e66', hedgeLight: '#d7aa70' },
-  rainy: { ...green, sky: '#a4bbc6', air: '#d4d9ce', ridge: '#9fafa9', hills: '#8ba39e',
-    town: '#80979a', water: '#9bb6bb', meadow: '#a7b9a2', meadowDetail: '#9bae98',
-    lawn: ['#9bb79a','#a1bd9f','#98b498'], sprout: '#789d89', hedgeLight: '#98ac95' },
-  snowy: { ...green, sky: '#b5cbdb', air: '#f1eee5', ridge: '#c0cdd2', hills: '#abbaC0',
-    town: '#94a6b0', water: '#b4c9d0', meadow: '#d9e1d6', meadowDetail: '#c3d1cb',
-    lawn: ['#e8eade','#e3e7db','#edf0e3'], sprout: '#c5d2c5', hedge: '#879c8e', hedgeLight: '#e0e5d5' },
+  sakura: { ...green, sky: '#7ec4ec', air: '#fce8ee', hedgeLight: '#f4a8b8' },
+  autumn: { ...green, sky: '#70add2', air: '#fbe1b4', meadow: '#c7b574',
+    meadowDetail: '#b39f5e', lawn: ['#b7bc6e','#c2c778','#acb164'],
+    sprout: '#95914b', hedge: '#8a7243', hedgeLight: '#e3a652' },
+  rainy: { ...green, sky: '#7694a8', air: '#c5d4d6', ridge: '#769191', hills: '#5e817d',
+    town: '#5d7580', water: '#5c99ac', meadow: '#789e7c', meadowDetail: '#688d6c',
+    lawn: ['#6fa074','#77a87c','#66966b'], sprout: '#517f5a', hedgeLight: '#709878' },
+  snowy: { ...green, sky: '#8ab4d4', air: '#edf3f8', ridge: '#a7bcc9', hills: '#8fa8ba',
+    town: '#7d94a6', water: '#82b6cc', meadow: '#d2e0de', meadowDetail: '#bccfd0',
+    lawn: ['#e2ece6','#d9e5df','#eaf2ec'], sprout: '#b3c9be', hedge: '#6a8a80', hedgeLight: '#e5efe8' },
 };
 
 function polygon(ctx: Context, points: Point[], color: string, edge?: string) {
@@ -96,18 +96,34 @@ function paintTown(ctx: Context, width: number, height: number, p: Season, weath
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, w, horizon + 2);
   if (weather !== 'rainy') {
-    ellipse(ctx, w * .72, horizon * .45, 9, 9, '#fff0c8');
+    ellipse(ctx, w * .76, horizon * .42, 16, 16, 'rgba(255,244,196,0.28)');
+    ellipse(ctx, w * .76, horizon * .42, 9, 9, '#fff6d0');
   }
-  for (let i = -1; i < Math.ceil(w / 117); i++) {
-    const x = i * 117 + 16 + noise(i, 7) * 26, y = horizon * (.22 + noise(i, 8) * .32);
-    ctx.fillStyle = weather === 'rainy' ? '#cad4d3' : '#f7efd9';
-    ctx.fillRect(x, y, 39, 2); ctx.fillRect(x + 6, y - 2, 27, 3);
-    ctx.fillRect(x + 13, y - 4, 11, 3); ctx.fillRect(x + 43, y + 1, 12, 1);
+  for (let i = -1; i < Math.ceil(w / 108); i++) {
+    const x = i * 108 + 14 + noise(i, 7) * 24, y = horizon * (.20 + noise(i, 8) * .30);
+    ctx.fillStyle = weather === 'rainy' ? '#cad4d3' : 'rgba(255,255,255,0.88)';
+    ctx.fillRect(x, y, 42, 3); ctx.fillRect(x + 7, y - 3, 28, 4);
+    ctx.fillRect(x + 14, y - 5, 13, 3); ctx.fillRect(x + 45, y + 1, 14, 2);
   }
+  // Distant Shanghai Shenjiang riverfront skyline silhouette (subtle iconic tower + modern highrises)
+  const skyMid = Math.round(w * 0.52);
+  ctx.fillStyle = 'rgba(104, 138, 162, 0.42)';
+  for (let k = -6; k <= 6; k++) {
+    const bx = skyMid + k * 14;
+    const bh = 10 + Math.round(noise(k + 12, 3) * 18);
+    ctx.fillRect(bx, horizon - bh - 4, 9, bh + 4);
+  }
+  // Iconic Oriental Pearl-inspired spire silhouette in far mist
+  const px = skyMid + 18;
+  ctx.fillStyle = 'rgba(92, 128, 156, 0.55)';
+  ctx.fillRect(px - 1, horizon - 32, 2, 30);
+  ellipse(ctx, px, horizon - 14, 3.2, 3.2, 'rgba(92, 128, 156, 0.58)');
+  ellipse(ctx, px, horizon - 23, 2.2, 2.2, 'rgba(92, 128, 156, 0.58)');
+
   for (let layer = 0; layer < 2; layer++) {
     const pts: Point[] = [[-2,horizon+2]];
     for (let x = -3, n = 0; x <= w + 30; x += 19, n++) {
-      pts.push([x,horizon - (layer ? 4 : 12) - noise(n, layer + 9) * (layer ? 6 : 12)]);
+      pts.push([x,horizon - (layer ? 4 : 11) - noise(n, layer + 9) * (layer ? 5 : 10)]);
     }
     pts.push([w+30,horizon+2]);
     polygon(ctx,pts,layer ? p.hills : p.ridge);
@@ -115,14 +131,17 @@ function paintTown(ctx: Context, width: number, height: number, p: Season, weath
   for (let i = -1; i < w / 21 + 1; i++) {
     const x = i * 21 + Math.round(noise(i, 10) * 5);
     const b = 6 + Math.floor(noise(i, 2) * 8), top = horizon - b;
-    ctx.fillStyle = '#c9cbb8'; ctx.fillRect(x,top,15,b);
+    ctx.fillStyle = '#dde0d2'; ctx.fillRect(x,top,15,b);
     polygon(ctx,[[x-2,top+1],[x+2,top-3],[x+12,top-3],[x+17,top+1]],p.town);
     ctx.fillStyle = p.town;
     for (let k = 2; k < 14; k += 4) ctx.fillRect(x+k,top+3,2,2);
   }
-  ctx.fillStyle = p.water; ctx.fillRect(0,horizon,w,4);
-  ctx.fillStyle = p.meadow; ctx.fillRect(0,horizon+4,w,h);
-  line(ctx,[[0,horizon+5],[w,horizon+5]],'#e0dbc4');
+  // Sparkling Shenjiang river band
+  ctx.fillStyle = p.water; ctx.fillRect(0,horizon,w,7);
+  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  for (let i = 0; i < w; i += 24) ctx.fillRect(i + (i % 7), horizon + 2, 9, 1);
+  ctx.fillStyle = p.meadow; ctx.fillRect(0,horizon+7,w,h);
+  line(ctx,[[0,horizon+7],[w,horizon+7]],'#e8e5cc', 1.2);
   for (let i=0;i<w/33+1;i++) {
     const x = i*33 + noise(i,17)*10;
     const y = horizon-3;
@@ -200,6 +219,42 @@ function paintGround(ctx: Context, width: number, height: number, cols: number, 
     tree(i+.2,-2.25,11,i%2===0);
     townHouse(i+2,-3.05,i+1);
   }
+  // Southeast scenic campus canal + stone footbridge
+  footprint(cols + 1.0, -1.8, cols + 2.55, rows + 3.2, '#e3d8b8');
+  footprint(cols + 1.15, -1.7, cols + 2.4, rows + 3.1, p.water, '#74b8c8');
+  // Water sparkles along canal
+  for (let r = 0; r < rows + 2; r += 1.4) {
+    const [wx, wy] = iso(cols + 1.75, r);
+    line(ctx, [[wx - 6, wy], [wx + 6, wy + 3]], 'rgba(255,255,255,0.55)', 1.2);
+  }
+  // Arched stone bridge over canal
+  const brY = Math.floor(rows * 0.52);
+  footprint(cols + 0.9, brY - 0.55, cols + 2.65, brY + 0.55, '#d6ccb2', '#8f8672');
+  line(ctx, [iso(cols + 0.95, brY - 0.5, 5), iso(cols + 2.6, brY - 0.5, 5)], '#a89f87', 2);
+  line(ctx, [iso(cols + 0.95, brY + 0.5, 5), iso(cols + 2.6, brY + 0.5, 5)], '#a89f87', 2);
+
+  // Front avenue & Red-brick Shanghai School Archway Gate at southern entrance
+  street(-1.4, rows + 0.85, cols + 2.8, rows + 1.85, true);
+  const gxMid = Math.floor(cols * 0.45);
+  for (const pillarX of [gxMid - 0.8, gxMid + 0.8]) {
+    const [px, py] = iso(pillarX, rows + 0.48);
+    ctx.fillStyle = '#a64438';
+    ctx.fillRect(px - 5, py - 24, 10, 24);
+    ctx.fillStyle = '#f5e6c8';
+    ctx.fillRect(px - 6, py - 26, 12, 4);
+  }
+  const [gL, gR] = [iso(gxMid - 0.8, rows + 0.48, 22), iso(gxMid + 0.8, rows + 0.48, 22)];
+  line(ctx, [gL, gR], '#99342b', 6);
+  line(ctx, [[gL[0], gL[1] - 3], [gR[0], gR[1] - 3]], '#facc15', 2);
+
+  // Foreground sakura/sycamore trees along front avenue & canal bank
+  for (let i = 1; i < cols; i += 3.5) {
+    if (Math.abs(i - gxMid) > 1.6) tree(i, rows + 2.2, 10, i % 2 < 1);
+  }
+  for (let j = 0; j < rows; j += 3.2) {
+    tree(cols + 3.0, j + 0.8, 10, j % 2 < 1);
+  }
+
   // Low masonry wall and a gravel perimeter give the playable plot a physical edge.
   const pad=.25, left=iso(-pad,rows+pad), near=iso(cols+pad,rows+pad), right=iso(cols+pad,-pad);
   polygon(ctx,[left,near,[near[0],near[1]+7],[left[0],left[1]+7]],'#ad9e86');
@@ -214,11 +269,13 @@ function paintGround(ctx: Context, width: number, height: number, cols: number, 
   }
   footprint(-pad,-pad,cols+pad,rows+pad,'#dcd2b1','#a7aa90');
   footprint(0,0,cols,rows,p.lawn[0]);
-  const gridColor = grid ? 'rgba(59,79,81,.42)' : 'rgba(91,116,84,.12)';
+  const gridColor = grid ? 'rgba(59,79,81,.42)' : 'rgba(60,104,54,.12)';
   for (let x=0;x<cols;x++) for (let y=0;y<rows;y++) {
     const hash = Math.floor(noise(x,y)*89);
     const [sx,sy] = iso(x,y);
-    footprint(x,y,x+1,y+1,p.lawn[hash%3],gridColor);
+    // Subtle mowed baseball turf diagonal stripes
+    const stripeTone = (x + y) % 2 === 0 ? p.lawn[0] : p.lawn[1];
+    footprint(x,y,x+1,y+1, hash % 7 === 0 ? p.lawn[2] : stripeTone, gridColor);
     const dx = Math.round(noise(x+4,y+7)*25)-12, dy = 10+hash%11;
     if (hash%3) {
       ctx.fillStyle = p.sprout;
@@ -265,22 +322,38 @@ export function drawCampusGround(ctx: Context, width: number, height: number, co
 }
 
 export function drawSeasonalWeather(ctx: Context, width: number, height: number, weather: WeatherType, time: number) {
-  if (weather==='sunny') return;
-  const count=Math.min(52, Math.max(12,Math.round(width*height/18000)));
   ctx.save();
+  if (weather === 'sunny') {
+    // Warm sunlit lens-flare & gentle floating golden motes
+    const grad = ctx.createRadialGradient(width * 0.78, height * 0.08, 12, width * 0.78, height * 0.08, width * 0.34);
+    grad.addColorStop(0, 'rgba(255, 248, 210, 0.22)');
+    grad.addColorStop(0.5, 'rgba(255, 236, 175, 0.08)');
+    grad.addColorStop(1, 'rgba(255, 236, 175, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+    for (let i = 0; i < 16; i++) {
+      const mx = ((noise(i, 71) * width + time * (4 + (i % 3))) % width);
+      const my = ((noise(i, 73) * height * 0.75 + Math.sin(time * 0.8 + i) * 14 + height) % (height * 0.75));
+      const a = 0.25 + 0.2 * Math.sin(time * 1.8 + i * 2);
+      ellipse(ctx, mx, my, 2.2, 2.2, `rgba(255,250,210,${a.toFixed(2)})`);
+    }
+    ctx.restore();
+    return;
+  }
+  const count=Math.min(64, Math.max(16,Math.round(width*height/15000)));
   for (let i=0;i<count;i++) {
     const rain=weather==='rainy', snow=weather==='snowy';
-    const speed=(rain ? 100 : 9)+(i%5)*(rain ? 12 : 2);
-    const x=((noise(i,48)*(width+24)+time*(rain ? 25 : 8)+Math.sin(time+i)*4)%(width+24))-12;
+    const speed=(rain ? 115 : 11)+(i%5)*(rain ? 14 : 2.5);
+    const x=((noise(i,48)*(width+24)+time*(rain ? 28 : 10)+Math.sin(time+i)*5)%(width+24))-12;
     const y=((noise(i,52)*(height+24)+time*speed)%(height+24))-12;
     if (rain) {
-      line(ctx,[[x+2,y-5],[x,y+2]],'rgba(223,238,237,.65)');
+      line(ctx,[[x+2,y-6],[x,y+2]],'rgba(215,236,245,.68)');
     } else if (snow) {
-      ellipse(ctx,x,y,1+(i%2)*.6,1+(i%2)*.6,'#fffaf0');
+      ellipse(ctx,x,y,1.4+(i%2)*.7,1.4+(i%2)*.7,'#ffffff');
     } else {
-      const size=2+i%2;
+      const size=2.6+i%2;
       polygon(ctx,[[x-size,y+1],[x,y-size],[x+size,y-1],[x+1,y+1]],
-        weather==='sakura' ? '#f3b4bc' : '#cd9361');
+        weather==='sakura' ? '#f8a8bc' : '#e09648');
     }
   }
   ctx.restore();
