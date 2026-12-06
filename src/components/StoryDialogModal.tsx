@@ -8,6 +8,7 @@ import {
 } from '../engine/types';
 import { RIVAL_CHARACTER_MAP } from '../data/storyline';
 import { ManagerPortrait, PlayerAvatar } from '../renderer/animeArt';
+import { audioEngine } from '../engine/audioEngine';
 
 export interface OpeningChoiceOption {
   id: 'passion' | 'tactics' | 'fame';
@@ -45,40 +46,58 @@ interface StoryDialogModalProps {
 
 const MOOD_META: Record<
   StoryNodeDef['mood'],
-  { label: string; gradient: string; icon: string; particle: string }
+  { label: string; gradient: string; icon: string; particle: string; defaultBg: string }
 > = {
   sakura: {
-    label: '樱花春风',
+    label: '金秋校园',
     gradient: 'linear-gradient(160deg, #1e1b4b 0%, #701a75 38%, #f472b6 76%, #fef3c7 100%)',
     icon: '🌸',
     particle: '🌸',
+    defaultBg: 'assets/manga/cg/op_01_campus_gate.webp',
   },
   summer: {
     label: '烈日全国赛场',
     gradient: 'linear-gradient(160deg, #0c4a6e 0%, #0284c7 45%, #38bdf8 78%, #fef08a 100%)',
     icon: '☀️',
     particle: '✨',
+    defaultBg: 'assets/manga/cg/op_02_pitch_swing.webp',
   },
   sunset: {
     label: '夕阳球场',
     gradient: 'linear-gradient(160deg, #431407 0%, #c2410c 42%, #fb923c 76%, #fde68a 100%)',
     icon: '🌇',
     particle: '🍂',
+    defaultBg: 'assets/manga/cg/op_01_campus_gate.webp',
   },
   winter: {
     label: '寒冬部室',
     gradient: 'linear-gradient(160deg, #0f172a 0%, #1e3a8a 46%, #60a5fa 82%, #e0f2fe 100%)',
     icon: '❄️',
     particle: '❄️',
+    defaultBg: 'assets/manga/cg/op_03_managers_welcome.webp',
   },
 };
+
+interface OpeningShotConfig {
+  bg: string;
+  camera: 'zoom_in' | 'pan_right' | 'impact_shake';
+  flash?: boolean;
+  hidePortrait?: boolean;
+}
+
+const OPENING_LINE_SHOTS: OpeningShotConfig[] = [
+  { bg: 'assets/manga/cg/op_01_campus_gate.webp', camera: 'zoom_in', hidePortrait: true },
+  { bg: 'assets/manga/cg/op_03_managers_welcome.webp', camera: 'pan_right', flash: true, hidePortrait: true },
+  { bg: 'assets/manga/cg/op_03_managers_welcome.webp', camera: 'zoom_in', hidePortrait: true },
+  { bg: 'assets/manga/cg/op_02_pitch_swing.webp', camera: 'impact_shake', flash: true, hidePortrait: true },
+];
 
 function isRivalSpeaker(s: StorySpeakerType): s is RivalCharacterId {
   return s in RIVAL_CHARACTER_MAP;
 }
 
 function detectEmotionBadge(text: string): string | null {
-  if (text.includes('！') && (text.includes('全垒打') || text.includes('决胜') || text.includes('誓言') || text.includes('称霸'))) {
+  if (text.includes('！') && (text.includes('全垒打') || text.includes('决胜') || text.includes('誓言') || text.includes('称霸') || text.includes('世界'))) {
     return '🔥';
   }
   if (text.includes('心跳') || text.includes('喜欢') || text.includes('约定') || text.includes('一辈子')) {
@@ -99,23 +118,31 @@ export const StoryDialogModal: React.FC<StoryDialogModalProps> = ({
   onApplyOpeningChoice,
   onFinish,
 }) => {
+  const isOpeningNode = node.id === 'm01_sakura_oath';
   const allLines = useMemo(
     () => (extraLines && extraLines.length > 0 ? [...node.lines, ...extraLines] : node.lines),
     [node, extraLines]
   );
 
+  // Full-screen animated anime intro sequence for m01_sakura_oath:
+  // stage 0: Shot 1 Campus Gate pan + poetic caption (0..2.0s)
+  // stage 1: Flash cut + Shot 2 Home Run Impact + Animated Title Card Wipe (2.0..4.4s)
+  // stage 2: Interactive Full-Screen CG Galgame Dialogue
+  const [introStage, setIntroStage] = useState<0 | 1 | 2>(isOpeningNode ? 0 : 2);
   const [idx, setIdx] = useState(0);
   const [typedChars, setTypedChars] = useState(0);
   const [autoPlay, setAutoPlay] = useState(false);
   const [hideUi, setHideUi] = useState(false);
   const [showLog, setShowLog] = useState(false);
+  const [flashKey, setFlashKey] = useState(0);
   const [choicePicked, setChoicePicked] = useState<OpeningChoiceOption['id'] | null>(null);
 
   const currentLine = allLines[Math.min(idx, allLines.length - 1)];
   const isLast = idx >= allLines.length - 1;
   const isTypingDone = typedChars >= currentLine.text.length;
   const showOpeningChoices =
-    node.id === 'm01_sakura_oath' &&
+    isOpeningNode &&
+    introStage === 2 &&
     !isReplay &&
     isLast &&
     isTypingDone &&
@@ -125,23 +152,53 @@ export const StoryDialogModal: React.FC<StoryDialogModalProps> = ({
   const mood = MOOD_META[node.mood];
   const protagonist = state.roster.find((p) => p.isProtagonist) ?? state.roster[0];
 
-  // Reset typewriter on line change
+  // Opening anime pre-roll cutscene choreography
+  useEffect(() => {
+    if (!isOpeningNode) return;
+    if (introStage === 0) {
+      const t1 = window.setTimeout(() => {
+        audioEngine.playSfx('fastball');
+        setFlashKey((k) => k + 1);
+        setIntroStage(1);
+      }, 2100);
+      return () => window.clearTimeout(t1);
+    }
+    if (introStage === 1) {
+      const t2 = window.setTimeout(() => {
+        setFlashKey((k) => k + 1);
+        setIntroStage(2);
+      }, 2500);
+      return () => window.clearTimeout(t2);
+    }
+  }, [isOpeningNode, introStage]);
+
+  // Trigger flash & SFX on dramatic line transitions
   useEffect(() => {
     setTypedChars(0);
-  }, [idx, node.id]);
+    if (isOpeningNode && introStage === 2) {
+      const shot = OPENING_LINE_SHOTS[Math.min(idx, OPENING_LINE_SHOTS.length - 1)];
+      if (shot?.flash) {
+        setFlashKey((k) => k + 1);
+        if (shot.camera === 'impact_shake') {
+          audioEngine.playSfx('fastball');
+        }
+      }
+    }
+  }, [idx, node.id, isOpeningNode, introStage]);
 
   // Typewriter tick
   useEffect(() => {
+    if (introStage !== 2) return;
     if (typedChars >= currentLine.text.length) return;
     const timer = window.setTimeout(() => {
       setTypedChars((c) => Math.min(currentLine.text.length, c + 2));
     }, 24);
     return () => window.clearTimeout(timer);
-  }, [typedChars, currentLine.text]);
+  }, [typedChars, currentLine.text, introStage]);
 
   // Auto-play advance
   useEffect(() => {
-    if (!autoPlay || !isTypingDone || showOpeningChoices || showLog || hideUi) return;
+    if (introStage !== 2 || !autoPlay || !isTypingDone || showOpeningChoices || showLog || hideUi) return;
     const timer = window.setTimeout(() => {
       if (isLast) {
         onFinish();
@@ -150,13 +207,41 @@ export const StoryDialogModal: React.FC<StoryDialogModalProps> = ({
       }
     }, 2100);
     return () => window.clearTimeout(timer);
-  }, [autoPlay, isTypingDone, isLast, showOpeningChoices, showLog, hideUi, onFinish]);
+  }, [introStage, autoPlay, isTypingDone, isLast, showOpeningChoices, showLog, hideUi, onFinish]);
+
+  // Determine current full-screen CG & camera motion
+  const openingShot = isOpeningNode
+    ? OPENING_LINE_SHOTS[Math.min(idx, OPENING_LINE_SHOTS.length - 1)]
+    : null;
+
+  const activeBgPath =
+    introStage === 0
+      ? 'assets/manga/cg/op_01_campus_gate.webp'
+      : introStage === 1
+        ? 'assets/manga/cg/op_02_pitch_swing.webp'
+        : cgUrl
+          ? cgUrl
+          : openingShot
+            ? openingShot.bg
+            : mood.defaultBg;
+
+  const resolvedBgUrl =
+    activeBgPath.startsWith('http') || activeBgPath.startsWith('/') || activeBgPath.startsWith('./')
+      ? activeBgPath
+      : `${import.meta.env.BASE_URL}${activeBgPath}`;
+
+  const activeCamera =
+    introStage === 0
+      ? 'zoom_in'
+      : introStage === 1
+        ? 'impact_shake'
+        : openingShot?.camera ?? 'zoom_in';
 
   const getSpeakerInfo = (
     speaker: StorySpeakerType
   ): { name: string; badge: string; accent: string } => {
     if (speaker === 'narrator') {
-      return { name: '旁白', badge: '剧情演出', accent: '#475569' };
+      return { name: '旁白', badge: '全屏剧情演出', accent: '#475569' };
     }
     if (speaker === 'protagonist') {
       return {
@@ -182,7 +267,7 @@ export const StoryDialogModal: React.FC<StoryDialogModalProps> = ({
   };
 
   const renderPortrait = (speaker: StorySpeakerType) => {
-    if (speaker === 'narrator' || cgUrl) return null;
+    if (speaker === 'narrator' || cgUrl || openingShot?.hidePortrait) return null;
     if (speaker === 'protagonist' && protagonist) {
       return (
         <PlayerAvatar
@@ -191,36 +276,18 @@ export const StoryDialogModal: React.FC<StoryDialogModalProps> = ({
           portraitId={protagonist.portraitId}
           name={protagonist.name}
           isSSR={protagonist.isEasterEggSSR}
-          size={144}
+          size={148}
         />
       );
     }
     if (speaker === 'manager_xiaoxia') {
-      return (
-        <ManagerPortrait
-          managerId="xiaoxia"
-          level={state.managers.xiaoxia?.level ?? 1}
-          size={144}
-        />
-      );
+      return <ManagerPortrait managerId="xiaoxia" level={state.managers.xiaoxia?.level ?? 1} size={148} />;
     }
     if (speaker === 'manager_zhiqiu') {
-      return (
-        <ManagerPortrait
-          managerId="zhiqiu"
-          level={state.managers.zhiqiu?.level ?? 1}
-          size={144}
-        />
-      );
+      return <ManagerPortrait managerId="zhiqiu" level={state.managers.zhiqiu?.level ?? 1} size={148} />;
     }
     if (speaker === 'manager_yuzhi') {
-      return (
-        <ManagerPortrait
-          managerId="yuzhi"
-          level={state.managers.yuzhi?.level ?? 1}
-          size={144}
-        />
-      );
+      return <ManagerPortrait managerId="yuzhi" level={state.managers.yuzhi?.level ?? 1} size={148} />;
     }
     if (isRivalSpeaker(speaker)) {
       const r = RIVAL_CHARACTER_MAP[speaker];
@@ -232,12 +299,12 @@ export const StoryDialogModal: React.FC<StoryDialogModalProps> = ({
           src={src}
           alt={r.name}
           style={{
-            width: 152,
-            height: 152,
+            width: 158,
+            height: 158,
             objectFit: 'cover',
             borderRadius: 18,
             border: `3px solid ${r.accentColor}`,
-            boxShadow: `0 12px 28px rgba(0,0,0,0.45)`,
+            boxShadow: '0 14px 32px rgba(0,0,0,0.55)',
           }}
         />
       );
@@ -246,11 +313,17 @@ export const StoryDialogModal: React.FC<StoryDialogModalProps> = ({
   };
 
   const speakerInfo = getSpeakerInfo(currentLine.speaker);
-  const portrait = renderPortrait(currentLine.speaker);
+  const portrait = introStage === 2 ? renderPortrait(currentLine.speaker) : null;
   const emoBadge = detectEmotionBadge(currentLine.text);
   const shownText = currentLine.text.slice(0, typedChars);
 
   const handleAdvance = () => {
+    if (introStage < 2) {
+      // Allow clicking during intro animation to advance to next cutscene beat
+      setFlashKey((k) => k + 1);
+      setIntroStage((s) => (s === 0 ? 1 : 2));
+      return;
+    }
     if (hideUi) {
       setHideUi(false);
       return;
@@ -267,367 +340,475 @@ export const StoryDialogModal: React.FC<StoryDialogModalProps> = ({
     }
   };
 
+  const bgAnimName =
+    activeCamera === 'impact_shake'
+      ? 'galImpactShake 0.55s ease-out, galZoomIn 12s ease-out forwards'
+      : activeCamera === 'pan_right'
+        ? 'galPanRight 12s ease-in-out infinite alternate'
+        : 'galZoomIn 14s ease-out forwards';
+
   return (
     <div
-      className="modal-backdrop"
       style={{
-        zIndex: 95,
-        background: 'rgba(6, 10, 22, 0.86)',
-        padding: 12,
+        position: 'fixed',
+        inset: 0,
+        zIndex: 98,
+        background: '#050814',
+        overflow: 'hidden',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'space-between',
+        userSelect: 'none',
+        cursor: 'pointer',
       }}
       onClick={handleAdvance}
     >
       <style>{`
-        @keyframes galKenBurns {
+        @keyframes galZoomIn {
           0% { transform: scale(1.0) translate(0, 0); }
-          100% { transform: scale(1.07) translate(-1.2%, -0.8%); }
+          100% { transform: scale(1.09) translate(-1%, -0.8%); }
+        }
+        @keyframes galPanRight {
+          0% { transform: scale(1.08) translateX(-2.2%); }
+          100% { transform: scale(1.08) translateX(2.2%); }
+        }
+        @keyframes galImpactShake {
+          0% { transform: scale(1.14) translate(0, 0); }
+          18% { transform: scale(1.12) translate(-10px, 6px); }
+          36% { transform: scale(1.10) translate(9px, -6px); }
+          54% { transform: scale(1.08) translate(-6px, 4px); }
+          72% { transform: scale(1.06) translate(4px, -2px); }
+          100% { transform: scale(1.05) translate(0, 0); }
+        }
+        @keyframes galFlashFade {
+          0% { opacity: 0.92; }
+          100% { opacity: 0; }
+        }
+        @keyframes galTitleWipe {
+          0% { opacity: 0; transform: scale(1.18) translateY(14px); letter-spacing: 14px; }
+          35% { opacity: 1; transform: scale(1.0) translateY(0); letter-spacing: 5px; }
+          100% { opacity: 1; transform: scale(1.0) translateY(0); letter-spacing: 6px; }
         }
         @keyframes galCharEnter {
-          0% { opacity: 0; transform: translateY(18px) scale(0.95); }
+          0% { opacity: 0; transform: translateY(20px) scale(0.94); }
           100% { opacity: 1; transform: translateY(0) scale(1); }
         }
         @keyframes galFloat {
           0%, 100% { transform: translateY(0px); }
-          50% { transform: translateY(-5px); }
+          50% { transform: translateY(-6px); }
         }
         @keyframes galPetalFall {
-          0% { transform: translateY(-10%) translateX(0) rotate(0deg); opacity: 0; }
+          0% { transform: translateY(-10vh) translateX(0) rotate(0deg); opacity: 0; }
           15% { opacity: 0.85; }
           85% { opacity: 0.85; }
-          100% { transform: translateY(110%) translateX(30px) rotate(180deg); opacity: 0; }
+          100% { transform: translateY(108vh) translateX(48px) rotate(220deg); opacity: 0; }
         }
       `}</style>
 
-      <div
-        className="modal-card"
-        style={{
-          maxWidth: 880,
-          width: '96vw',
-          height: 'min(86vh, 560px)',
-          padding: 0,
-          overflow: 'hidden',
-          position: 'relative',
-          border: '2px solid rgba(250, 204, 21, 0.65)',
-          boxShadow: '0 24px 60px rgba(0,0,0,0.65)',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          background: '#0f172a',
-        }}
-        onClick={(e) => {
-          e.stopPropagation();
-          handleAdvance();
-        }}
-      >
-        {/* LAYER 1: Animated Ken-Burns Scenic / CG Backdrop */}
+      {/* LAYER 1: Full-Viewport 100vw x 100vh Animated Anime CG Backdrop */}
+      <div style={{ position: 'absolute', inset: 0, background: mood.gradient, zIndex: 0 }}>
+        <img
+          key={resolvedBgUrl}
+          src={resolvedBgUrl}
+          alt={node.title}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            animation: bgAnimName,
+          }}
+        />
+        {/* Ambient drifting mood particles */}
+        {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((pIdx) => (
+          <span
+            key={pIdx}
+            style={{
+              position: 'absolute',
+              left: `${6 + pIdx * 11}%`,
+              top: '-6%',
+              fontSize: 18 + (pIdx % 3) * 6,
+              pointerEvents: 'none',
+              animation: `galPetalFall ${5.2 + pIdx * 0.65}s linear infinite`,
+              animationDelay: `${pIdx * 0.55}s`,
+              opacity: 0.8,
+            }}
+          >
+            {mood.particle}
+          </span>
+        ))}
+        {/* Subtle cinema vignette */}
         <div
           style={{
             position: 'absolute',
             inset: 0,
-            background: mood.gradient,
-            overflow: 'hidden',
-            zIndex: 0,
+            background:
+              introStage < 2
+                ? 'radial-gradient(circle at center, rgba(0,0,0,0.05) 35%, rgba(5,8,20,0.58) 100%)'
+                : 'linear-gradient(180deg, rgba(5,8,20,0.42) 0%, rgba(5,8,20,0.04) 44%, rgba(5,8,20,0.84) 100%)',
+          }}
+        />
+      </div>
+
+      {/* LAYER 1.5: White Flash Cut Transition Overlay */}
+      {flashKey > 0 && (
+        <div
+          key={`flash-${flashKey}`}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background: '#ffffff',
+            zIndex: 8,
+            pointerEvents: 'none',
+            animation: 'galFlashFade 0.55s ease-out forwards',
+          }}
+        />
+      )}
+
+      {/* CINEMA LETTERBOX BARS during Opening Intro Pre-Roll */}
+      {introStage < 2 && (
+        <>
+          <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '10vh', background: '#03050c', zIndex: 5 }} />
+          <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: '10vh', background: '#03050c', zIndex: 5 }} />
+        </>
+      )}
+
+      {/* OPENING ANIME PRE-ROLL OVERLAYS (Stage 0 & Stage 1) */}
+      {introStage === 0 && (
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 6,
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            textAlign: 'center',
+            padding: 24,
           }}
         >
-          {cgUrl && (
-            <img
-              src={cgUrl}
-              alt={node.title}
-              style={{
-                width: '100%',
-                height: '100%',
-                objectFit: 'cover',
-                animation: 'galKenBurns 14s ease-in-out infinite alternate',
-              }}
-            />
-          )}
-          {/* Ambient drifting mood particles */}
-          {[0, 1, 2, 3, 4, 5, 6].map((pIdx) => (
+          <div
+            style={{
+              background: 'rgba(5, 8, 20, 0.62)',
+              borderTop: '2px solid #facc15',
+              borderBottom: '2px solid #facc15',
+              padding: '16px 38px',
+              animation: 'galTitleWipe 1.6s ease-out forwards',
+            }}
+          >
+            <div style={{ color: '#fde047', fontSize: 16, fontWeight: 800, letterSpacing: 4 }}>
+              高一 · 金秋九月 · 新的篇章
+            </div>
+            <div style={{ color: '#ffffff', fontSize: 34, fontWeight: 900, marginTop: 6, textShadow: '0 4px 18px rgba(0,0,0,0.8)' }}>
+              {state.schoolName} · 棒球部启程
+            </div>
+          </div>
+          <div style={{ position: 'absolute', bottom: '13vh', color: 'rgba(255,255,255,0.75)', fontSize: 12 }}>
+            点击屏幕可加速过场 ▸
+          </div>
+        </div>
+      )}
+
+      {introStage === 1 && (
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 6,
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            textAlign: 'center',
+            padding: 24,
+          }}
+        >
+          <div
+            style={{
+              background: 'linear-gradient(90deg, rgba(15,23,42,0) 0%, rgba(15,23,42,0.84) 20%, rgba(15,23,42,0.84) 80%, rgba(15,23,42,0) 100%)',
+              padding: '24px 64px',
+              animation: 'galTitleWipe 1.2s ease-out forwards',
+            }}
+          >
+            <div style={{ color: '#facc15', fontSize: 44, fontWeight: 900, textShadow: '0 4px 24px rgba(0,0,0,0.9)' }}>
+              青春全垒打：棒球学院物语
+            </div>
+            <div style={{ color: '#e2e8f0', fontSize: 18, fontWeight: 700, marginTop: 8, letterSpacing: 4 }}>
+              把高中三年的青春，轰向全国总决赛与世界之巅！
+            </div>
+          </div>
+          <div style={{ position: 'absolute', bottom: '13vh', color: 'rgba(255,255,255,0.75)', fontSize: 12 }}>
+            点击进入剧情 ▸
+          </div>
+        </div>
+      )}
+
+      {/* INTERACTIVE FULL-SCREEN GALGAME STAGE (Stage 2) */}
+      {introStage === 2 && !hideUi && (
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 3,
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            padding: '14px 22px',
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span
-              key={pIdx}
               style={{
-                position: 'absolute',
-                left: `${10 + pIdx * 13}%`,
-                top: '-8%',
-                fontSize: 16 + (pIdx % 3) * 5,
-                pointerEvents: 'none',
-                animation: `galPetalFall ${5.5 + pIdx * 0.7}s linear infinite`,
-                animationDelay: `${pIdx * 0.6}s`,
-                opacity: 0.75,
+                background: 'rgba(10,16,30,0.82)',
+                color: '#fde047',
+                border: '1.5px solid rgba(250,204,21,0.7)',
+                borderRadius: 999,
+                padding: '5px 14px',
+                fontSize: 13,
+                fontWeight: 900,
               }}
             >
-              {mood.particle}
+              {mood.icon} {node.title}
             </span>
-          ))}
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              background:
-                'linear-gradient(180deg, rgba(15,23,42,0.45) 0%, rgba(15,23,42,0.08) 45%, rgba(10,16,30,0.82) 100%)',
-            }}
-          />
+            <span style={{ color: '#f8fafc', fontSize: 13, fontWeight: 700, textShadow: '0 2px 6px #000' }}>
+              {node.subtitle}
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              className={`btn btn-sm ${autoPlay ? 'btn-gold' : 'btn-light'}`}
+              onClick={() => setAutoPlay((v) => !v)}
+            >
+              {autoPlay ? '⏸ 自动中' : '▶ 自动'}
+            </button>
+            <button className="btn btn-sm btn-light" onClick={() => setShowLog(true)}>
+              📜 履历
+            </button>
+            <button className="btn btn-sm btn-light" onClick={() => setHideUi(true)}>
+              👁 赏图
+            </button>
+            <button className="btn btn-sm btn-light" onClick={onFinish}>
+              ⏭ 跳过
+            </button>
+          </div>
         </div>
+      )}
 
-        {/* LAYER 2: Top Chapter Bar */}
-        {!hideUi && (
-          <div
-            style={{
-              position: 'relative',
-              zIndex: 2,
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              padding: '12px 18px',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      {/* Center Character Stage (for non-full-CG chapters) */}
+      {introStage === 2 && !hideUi && portrait && (
+        <div
+          key={`${currentLine.speaker}-${idx}`}
+          style={{
+            position: 'relative',
+            zIndex: 3,
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'flex-end',
+            flex: 1,
+            paddingBottom: 10,
+            animation: 'galCharEnter 0.32s ease-out',
+          }}
+        >
+          <div style={{ position: 'relative', animation: 'galFloat 3.4s ease-in-out infinite' }}>
+            {portrait}
+            {emoBadge && (
               <span
                 style={{
-                  background: 'rgba(15,23,42,0.78)',
-                  color: '#fde047',
-                  border: '1px solid rgba(250,204,21,0.6)',
+                  position: 'absolute',
+                  top: -10,
+                  right: -12,
+                  background: '#fff',
                   borderRadius: 999,
-                  padding: '4px 12px',
-                  fontSize: 12,
-                  fontWeight: 800,
-                }}
-              >
-                {mood.icon} {node.title}
-              </span>
-              <span style={{ color: '#e2e8f0', fontSize: 12, fontWeight: 700, textShadow: '0 1px 4px #000' }}>
-                {node.subtitle}
-              </span>
-            </div>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <button
-                className={`btn btn-sm ${autoPlay ? 'btn-gold' : 'btn-light'}`}
-                onClick={() => setAutoPlay((v) => !v)}
-              >
-                {autoPlay ? '⏸ 自动中' : '▶ 自动'}
-              </button>
-              <button className="btn btn-sm btn-light" onClick={() => setShowLog(true)}>
-                📜 履历
-              </button>
-              <button className="btn btn-sm btn-light" onClick={() => setHideUi(true)}>
-                👁 赏图
-              </button>
-              <button className="btn btn-sm btn-light" onClick={onFinish}>
-                ⏭ 跳过
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* LAYER 3: Center Character Stage (Animated Slide-In + Breathing + Emotion Bubble) */}
-        {!hideUi && portrait && (
-          <div
-            key={`${currentLine.speaker}-${idx}`}
-            style={{
-              position: 'relative',
-              zIndex: 2,
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'flex-end',
-              flex: 1,
-              paddingBottom: 6,
-              animation: 'galCharEnter 0.32s ease-out',
-            }}
-          >
-            <div style={{ position: 'relative', animation: 'galFloat 3.4s ease-in-out infinite' }}>
-              {portrait}
-              {emoBadge && (
-                <span
-                  style={{
-                    position: 'absolute',
-                    top: -10,
-                    right: -12,
-                    background: '#fff',
-                    borderRadius: 999,
-                    width: 34,
-                    height: 34,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: 18,
-                    boxShadow: '0 4px 12px rgba(0,0,0,0.35)',
-                  }}
-                >
-                  {emoBadge}
-                </span>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* LAYER 4: Opening Interactive Branch Choices */}
-        {!hideUi && showOpeningChoices && (
-          <div
-            style={{
-              position: 'relative',
-              zIndex: 4,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-              padding: '0 28px 12px',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ textAlign: 'center', color: '#fef08a', fontWeight: 900, fontSize: 13 }}>
-              ★ 做出你的高一开学宣言（影响初始加成与经理好感）
-            </div>
-            {OPENING_STORY_CHOICES.map((opt) => (
-              <button
-                key={opt.id}
-                className="btn btn-primary"
-                style={{
+                  width: 36,
+                  height: 36,
                   display: 'flex',
-                  justifyContent: 'space-between',
                   alignItems: 'center',
-                  padding: '10px 16px',
-                  background: 'rgba(15, 23, 42, 0.9)',
-                  border: '2px solid #facc15',
-                  color: '#fff',
-                }}
-                onClick={() => {
-                  setChoicePicked(opt.id);
-                  onApplyOpeningChoice?.(opt.id);
-                  onFinish();
+                  justifyContent: 'center',
+                  fontSize: 19,
+                  boxShadow: '0 4px 12px rgba(0,0,0,0.35)',
                 }}
               >
-                <span style={{ fontWeight: 900, fontSize: 14 }}>{opt.label}</span>
-                <span style={{ fontSize: 12, color: '#fde047', fontWeight: 700 }}>{opt.rewardHint}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* LAYER 5: Galgame Translucent Dialogue Box */}
-        {!hideUi && (
-          <div
-            style={{
-              position: 'relative',
-              zIndex: 3,
-              margin: '0 18px 16px',
-              background: 'rgba(10, 16, 30, 0.88)',
-              border: `2px solid ${speakerInfo.accent}`,
-              borderRadius: 16,
-              padding: '14px 18px',
-              boxShadow: '0 10px 28px rgba(0,0,0,0.5)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span
-                  style={{
-                    background: speakerInfo.accent,
-                    color: '#fff',
-                    fontWeight: 900,
-                    fontSize: 14,
-                    padding: '3px 12px',
-                    borderRadius: 999,
-                  }}
-                >
-                  {speakerInfo.name}
-                </span>
-                <span style={{ color: '#94a3b8', fontSize: 12, fontWeight: 700 }}>
-                  {speakerInfo.badge}
-                </span>
-              </div>
-              <span style={{ color: '#94a3b8', fontSize: 11 }}>
-                {idx + 1} / {allLines.length}
+                {emoBadge}
               </span>
-            </div>
+            )}
+          </div>
+        </div>
+      )}
 
-            <div
+      {/* Spacer when full-screen CG owns the center */}
+      {introStage === 2 && (!portrait || hideUi) && <div style={{ flex: 1 }} />}
+
+      {/* Opening Interactive 3-Choice Oath Branch */}
+      {introStage === 2 && !hideUi && showOpeningChoices && (
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 5,
+            maxWidth: 780,
+            width: '92vw',
+            margin: '0 auto 14px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div style={{ textAlign: 'center', color: '#fef08a', fontWeight: 900, fontSize: 14, textShadow: '0 2px 8px #000' }}>
+            ★ 做出你的高一开学宣言（影响初始加成与经理好感）
+          </div>
+          {OPENING_STORY_CHOICES.map((opt) => (
+            <button
+              key={opt.id}
+              className="btn btn-primary"
               style={{
-                color: '#f8fafc',
-                fontSize: 15,
-                lineHeight: 1.65,
-                minHeight: 50,
-                fontWeight: 600,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '11px 18px',
+                background: 'rgba(10, 16, 30, 0.9)',
+                border: '2px solid #facc15',
+                color: '#fff',
+              }}
+              onClick={() => {
+                setChoicePicked(opt.id);
+                onApplyOpeningChoice?.(opt.id);
+                onFinish();
               }}
             >
-              {shownText}
-              {!isTypingDone && <span style={{ color: '#facc15' }}>▌</span>}
-            </div>
+              <span style={{ fontWeight: 900, fontSize: 14.5 }}>{opt.label}</span>
+              <span style={{ fontSize: 12, color: '#fde047', fontWeight: 700 }}>{opt.rewardHint}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
-            {!isReplay && node.rewardSummary && isLast && isTypingDone && !showOpeningChoices && (
-              <div
+      {/* Full-Width Galgame Dialogue Box at Bottom */}
+      {introStage === 2 && !hideUi && (
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 4,
+            maxWidth: 1020,
+            width: '94vw',
+            margin: '0 auto 20px',
+            background: 'rgba(8, 13, 26, 0.86)',
+            backdropFilter: 'blur(6px)',
+            border: `2px solid ${speakerInfo.accent}`,
+            borderRadius: 18,
+            padding: '16px 22px',
+            boxShadow: '0 14px 36px rgba(0,0,0,0.6)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span
                 style={{
-                  marginTop: 8,
-                  padding: '5px 10px',
-                  borderRadius: 8,
-                  background: 'rgba(250, 204, 21, 0.16)',
-                  color: '#fde047',
-                  fontSize: 12,
-                  fontWeight: 800,
+                  background: speakerInfo.accent,
+                  color: '#fff',
+                  fontWeight: 900,
+                  fontSize: 15,
+                  padding: '3px 14px',
+                  borderRadius: 999,
                 }}
               >
-                🎁 章节奖励：{node.rewardSummary}
-              </div>
-            )}
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
-              <span style={{ color: '#fde047', fontSize: 12, fontWeight: 800 }}>
-                {!isTypingDone
-                  ? '点击快速显示 ▸'
-                  : showOpeningChoices
-                    ? '请选择你的开学宣言 ▴'
-                    : isLast
-                      ? '点击完成本幕 ✔'
-                      : '点击继续 ▾'}
+                {speakerInfo.name}
+              </span>
+              <span style={{ color: '#cbd5e1', fontSize: 12.5, fontWeight: 700 }}>
+                {speakerInfo.badge}
               </span>
             </div>
+            <span style={{ color: '#94a3b8', fontSize: 12 }}>
+              {idx + 1} / {allLines.length}
+            </span>
           </div>
-        )}
 
-        {/* Backlog Overlay */}
-        {showLog && (
           <div
             style={{
-              position: 'absolute',
-              inset: 0,
-              zIndex: 10,
-              background: 'rgba(10, 16, 30, 0.94)',
-              padding: 20,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10,
+              color: '#f8fafc',
+              fontSize: 16.5,
+              lineHeight: 1.7,
+              minHeight: 54,
+              fontWeight: 600,
             }}
-            onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ margin: 0, color: '#fde047' }}>📜 对话履历</h3>
-              <button className="btn btn-sm btn-light" onClick={() => setShowLog(false)}>
-                返回剧情
-              </button>
-            </div>
-            <div style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {allLines.slice(0, idx + 1).map((ln, i) => {
-                const sp = getSpeakerInfo(ln.speaker);
-                return (
-                  <div
-                    key={i}
-                    style={{
-                      background: 'rgba(30, 41, 59, 0.85)',
-                      borderRadius: 10,
-                      padding: '8px 12px',
-                      borderLeft: `3px solid ${sp.accent}`,
-                    }}
-                  >
-                    <div style={{ fontSize: 12, fontWeight: 800, color: '#fde047', marginBottom: 3 }}>
-                      {sp.name}
-                    </div>
-                    <div style={{ fontSize: 13, color: '#e2e8f0', lineHeight: 1.5 }}>{ln.text}</div>
-                  </div>
-                );
-              })}
-            </div>
+            {shownText}
+            {!isTypingDone && <span style={{ color: '#facc15' }}>▌</span>}
           </div>
-        )}
-      </div>
+
+          {!isReplay && node.rewardSummary && isLast && isTypingDone && !showOpeningChoices && (
+            <div
+              style={{
+                marginTop: 8,
+                padding: '6px 12px',
+                borderRadius: 8,
+                background: 'rgba(250, 204, 21, 0.16)',
+                color: '#fde047',
+                fontSize: 12.5,
+                fontWeight: 800,
+              }}
+            >
+              🎁 章节奖励：{node.rewardSummary}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+            <span style={{ color: '#fde047', fontSize: 12.5, fontWeight: 800 }}>
+              {!isTypingDone
+                ? '点击快速显示 ▸'
+                : showOpeningChoices
+                  ? '请选择你的开学宣言 ▴'
+                  : isLast
+                    ? '点击进入校园 ✔'
+                    : '点击继续 ▾'}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Backlog Overlay */}
+      {showLog && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 12,
+            background: 'rgba(8, 13, 26, 0.94)',
+            padding: 24,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', maxWidth: 900, width: '100%', margin: '0 auto' }}>
+            <h3 style={{ margin: 0, color: '#fde047' }}>📜 对话履历</h3>
+            <button className="btn btn-sm btn-light" onClick={() => setShowLog(false)}>
+              返回剧情
+            </button>
+          </div>
+          <div style={{ overflowY: 'auto', flex: 1, maxWidth: 900, width: '100%', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {allLines.slice(0, idx + 1).map((ln, i) => {
+              const sp = getSpeakerInfo(ln.speaker);
+              return (
+                <div
+                  key={i}
+                  style={{
+                    background: 'rgba(30, 41, 59, 0.85)',
+                    borderRadius: 10,
+                    padding: '10px 14px',
+                    borderLeft: `3px solid ${sp.accent}`,
+                  }}
+                >
+                  <div style={{ fontSize: 12.5, fontWeight: 800, color: '#fde047', marginBottom: 4 }}>
+                    {sp.name}
+                  </div>
+                  <div style={{ fontSize: 14, color: '#e2e8f0', lineHeight: 1.55 }}>{ln.text}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

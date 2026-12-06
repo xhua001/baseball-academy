@@ -122,7 +122,7 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'narrator',
         side: 'center',
-        text: '四月的樱花掠过简陋的红土球场，这座名不见经传的棒球部迎来了全新的春天。',
+        text: '金秋九月的晨光洒满红土球场，伴随着新学年的钟声，这座怀揣梦想的棒球部迎来了全新的三年篇章。',
       },
       {
         speaker: 'manager_xiaoxia',
@@ -132,12 +132,12 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'manager_zhiqiu',
         side: 'right',
-        text: '我已整理好本校的训练与校园建设计划。合理搭配设施相性、多约练习赛挖角好手，是逆袭名门的关键。',
+        text: '我已整理好本校的训练与校园建设计划。合理搭配设施相性、在练习赛中磨合默契，并在四大 32 强全国赛招揽强援，是逆袭名门的关键。',
       },
       {
         speaker: 'protagonist',
         side: 'left',
-        text: '从今天起，三年 36 个月——我们要把这所学校的名字，响彻整个全国总决赛！',
+        text: '从今天起，三年 36 个月——我们要把这所学校的名字，响彻整个全国总决赛，乃至世界之巅！',
       },
     ],
     reward: {
