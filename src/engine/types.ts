@@ -641,4 +641,8 @@ export interface GameState {
   activeLineupPresetIdx?: 0 | 1 | 2;
   chemistryPairs?: Record<string, number>;
   completedCampKeys?: string[];
+  u18WorldCupWon?: boolean;
+  u18ConsolationAwarded?: boolean;
+  negotiationBlockedMonths?: Record<string, string>;
+  negotiationBonusClaimedIds?: string[];
 }

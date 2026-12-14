@@ -1,7 +1,16 @@
 import { GameState, Player, RivalSchoolDef } from './types';
 import { SPONSORS } from '../data/sponsors';
 import { RIVAL_CHARACTERS, RIVAL_CHARACTER_MAP } from '../data/storyline';
-import { signSponsor } from './managementEngine';
+import { MAX_ACTIVITIES_PER_MONTH, signSponsor } from './managementEngine';
+import { getEffectiveStats } from './protagonist';
+
+export function getMonthKey(state: GameState): string {
+  return `Y${state.year}M${state.month}`;
+}
+
+export function isSponsorNegotiationBlocked(state: GameState, sponsorId: string): boolean {
+  return state.negotiationBlockedMonths?.[sponsorId] === getMonthKey(state);
+}
 
 // ============================================================================
 // 1. SPONSOR NEGOTIATION CARD TABLE MINIGAME (王牌谈判桌)
@@ -37,7 +46,7 @@ export function createNegotiationSession(state: GameState, sponsorId: string): N
     round: 1,
     status: 'active',
     signingBonusFunds: 0,
-    logs: [`🤝 谈判开始！${def?.name ?? '赞助方'}代表正在审阅上海申江中学的企划书。`],
+    logs: [`🤝 谈判开始！${def?.name ?? '赞助方'}代表正在审阅${state.schoolName}的企划书。`],
   };
 }
 
@@ -58,10 +67,19 @@ export function playNegotiationCard(
     const grade: 'S' | 'A' | 'B' | 'C' =
       sat >= 90 ? 'S' : sat >= 70 ? 'A' : sat >= 50 ? 'B' : 'C';
     const gradeFactor = grade === 'S' ? 1.5 : grade === 'A' ? 1.25 : grade === 'B' ? 1.0 : 0.7;
-    const bonus = Math.round(next.baseMonthlyFunds * gradeFactor * next.bonusMultiplier);
+    if (!Array.isArray(state.negotiationBonusClaimedIds)) {
+      state.negotiationBonusClaimedIds = [];
+    }
+    const alreadyClaimedBonus = state.negotiationBonusClaimedIds.includes(next.sponsorId);
+    const bonus = alreadyClaimedBonus
+      ? 0
+      : Math.round(next.baseMonthlyFunds * gradeFactor * next.bonusMultiplier);
     const res = signSponsor(state, next.sponsorId);
     if (res.ok) {
-      state.funds += bonus;
+      if (bonus > 0) {
+        state.funds += bonus;
+        state.negotiationBonusClaimedIds.push(next.sponsorId);
+      }
       const sp = state.sponsors[next.sponsorId];
       if (sp) {
         if (grade === 'S' && sp.level < 2) {
@@ -75,7 +93,9 @@ export function playNegotiationCard(
       next.grade = grade;
       next.signingBonusFunds = bonus;
       next.logs.unshift(
-        `🎉 达成【${grade} 级合约】！额外获得签约金 +¥${bonus}${grade === 'S' ? '，并直接升至 Lv.2 合作等级！' : '！'}`
+        bonus > 0
+          ? `🎉 达成【${grade} 级合约】！额外获得首次签约金 +¥${bonus}${grade === 'S' ? '，并直接升至 Lv.2 合作等级！' : '！'}`
+          : `🎉 达成【${grade} 级续约】！（首次签约金已领取，本次仅恢复合作与等级加成）`
       );
     } else {
       next.status = 'failed';
@@ -125,6 +145,8 @@ export function playNegotiationCard(
     finalizeDeal();
   } else if (next.patience <= 0) {
     next.status = 'failed';
+    if (!state.negotiationBlockedMonths) state.negotiationBlockedMonths = {};
+    state.negotiationBlockedMonths[next.sponsorId] = getMonthKey(state);
     next.logs.unshift('💢 对方耐心耗尽，本次谈判遗憾流局，下个月调整策略再来吧！');
   }
 
@@ -179,7 +201,10 @@ const SHANGHAI_LANDMARKS: { landmark: string; icon: string; kind: CityTileKind }
   { landmark: '思南公馆绿地', icon: '🌳', kind: 'park' },
 ];
 
-export function createCityTourSession(rng: () => number = Math.random): CityTourSession {
+export function createCityTourSession(
+  rng: () => number = Math.random,
+  schoolName = '上海申江中学'
+): CityTourSession {
   const pool = [...SHANGHAI_LANDMARKS].sort(() => rng() - 0.5);
   const tiles: CityTourTile[] = [];
   let idx = 0;
@@ -189,7 +214,7 @@ export function createCityTourSession(rng: () => number = Math.random): CityTour
         tiles.push({
           x,
           y,
-          landmark: '上海申江校门',
+          landmark: `${schoolName}校门`,
           icon: '🏫',
           kind: 'start',
           visited: true,
@@ -212,7 +237,7 @@ export function createCityTourSession(rng: () => number = Math.random): CityTour
     totalPoints: 0,
     totalMaterials: 0,
     finished: false,
-    logs: ['🚌 从上海申江中学校门出发！共有 6 步行动，点击相邻地标展开申城巡回拉票！'],
+    logs: [`🚌 从${schoolName}校门出发！共有 6 步行动，点击相邻地标展开申城巡回拉票！`],
   };
 }
 
@@ -265,11 +290,14 @@ export function stepCityTour(session: CityTourSession, tx: number, ty: number): 
 }
 
 export function applyCityTourRewards(state: GameState, session: CityTourSession): string {
+  if ((state.activitiesUsedThisMonth ?? 0) >= MAX_ACTIVITIES_PER_MONTH) {
+    return '⚠️ 本月活动次数已用完，无法再次领取巡回奖励。';
+  }
   state.funds += session.totalFunds;
   state.reputation += session.totalRep;
   state.forgeMaterials = (state.forgeMaterials ?? 0) + session.totalMaterials;
   if (session.totalPoints > 0) {
-    const each = Math.max(2, Math.round(session.totalPoints / 2));
+    const each = Math.max(1, Math.round(session.totalPoints / 4));
     state.points.batting += each;
     state.points.pitching += each;
     state.points.stamina += each;
@@ -279,7 +307,7 @@ export function applyCityTourRewards(state: GameState, session: CityTourSession)
     p.morale = Math.min(100, p.morale + 10);
   }
   state.activitiesUsedThisMonth = (state.activitiesUsedThisMonth ?? 0) + 1;
-  return `🚌 申城巡回收获：资金 +¥${session.totalFunds}、声望 +${session.totalRep}、训练点 +${session.totalPoints}、锻造砥石 +${session.totalMaterials}！`;
+  return `🚌 申城巡回收获：资金 +¥${session.totalFunds}、声望 +${session.totalRep}、总训练点 +${session.totalPoints}（四维均分）、锻造砥石 +${session.totalMaterials}！`;
 }
 
 // ============================================================================
@@ -508,15 +536,18 @@ export interface ProDraftEntry {
   pickLabel: string;
 }
 
-export function generateProDraftReport(roster: Player[]): ProDraftEntry[] {
+export function generateProDraftReport(
+  roster: Player[],
+  equipmentStars?: Record<string, number>
+): ProDraftEntry[] {
   const ranked = [...roster]
     .map((p) => {
+      const s = getEffectiveStats(p, equipmentStars);
+      // Balanced 5-tool scale for both pitchers and fielders (comparable ~300..460 range)
       const score =
-        p.stats.power +
-        p.stats.contact +
-        p.stats.speed +
-        p.stats.defense +
-        (p.position === 'P' ? p.stats.velocity - 60 + p.stats.control : p.stats.arm);
+        p.position === 'P'
+          ? (s.velocity - 55) + s.control + s.breaking + s.stamina + Math.round((s.power + s.contact) * 0.35)
+          : s.power + s.contact + s.speed + s.defense + s.arm;
       return { p, score };
     })
     .sort((a, b) => b.score - a.score)

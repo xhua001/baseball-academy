@@ -763,9 +763,9 @@ export function markScheduledMatchStatus(
 
 /* ===================== 32-TEAM 5-ROUND ELIMINATION BRACKET ===================== */
 export const KOSHIEN_ROUND_NAMES: Record<1 | 2 | 3 | 4 | 5, string> = {
-  1: '32强（1回戦）',
-  2: '16强（2回戦）',
-  3: '八强（准准决赛）',
+  1: '32强（第一轮）',
+  2: '16强（第二轮）',
+  3: '八强（1/4决赛）',
   4: '半决赛（四强）',
   5: '全国总决赛',
 };

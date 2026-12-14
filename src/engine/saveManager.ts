@@ -115,8 +115,26 @@ export function loadGameFromSlot(slotId: SaveSlotId): GameState | null {
     if (!Array.isArray(state.completedCampKeys)) {
       state.completedCampKeys = [];
     }
-    if (state.activeBracket && !('bracketSize' in state.activeBracket)) {
+    if (typeof state.championshipsCount !== 'number' || Number.isNaN(state.championshipsCount)) {
+      state.championshipsCount = 0;
+    }
+    if (!Array.isArray(state.trophies)) {
+      state.trophies = [];
+    }
+    if (!Array.isArray(state.newsTicker)) {
+      state.newsTicker = [];
+    }
+    if (!Array.isArray(state.roster)) {
+      state.roster = [];
+    }
+    if (state.activeBracket && state.activeBracket.bracketSize !== 32) {
       state.activeBracket = null;
+    }
+    if (!state.negotiationBlockedMonths || typeof state.negotiationBlockedMonths !== 'object') {
+      state.negotiationBlockedMonths = {};
+    }
+    if (!Array.isArray(state.negotiationBonusClaimedIds)) {
+      state.negotiationBonusClaimedIds = [];
     }
     state.storyState = migrateStoryState(state);
     const mixedRoster = state.roster.some((player) => player.gender !== 'male');

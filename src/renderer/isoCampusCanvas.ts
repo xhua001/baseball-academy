@@ -125,7 +125,7 @@ export function computeAutoFitCamera(
   const worldH = (gridWidth + gridHeight) * (TILE_H / 2) + 40;
 
   const fitZoom = Math.min(availW / worldW, availH / worldH);
-  const zoom = Number(Math.max(0.58, Math.min(1.42, fitZoom)).toFixed(2));
+  const zoom = Number(Math.max(0.42, Math.min(1.42, fitZoom)).toFixed(2));
 
   // Center of campus in world coords: (gridWidth/2, gridHeight/2)
   const centerIsoX = ((gridWidth - gridHeight) / 2) * (TILE_W / 2) * zoom;

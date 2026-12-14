@@ -105,6 +105,6 @@ describe('v1.3 Portrait Picker, Pre-Match Lineup & Auto-Fit Camera', () => {
     const desk = computeAutoFitCamera(1440, 900, 16, 12);
     const mob = computeAutoFitCamera(740, 360, 16, 12);
     expect(desk.zoom).toBeGreaterThan(mob.zoom);
-    expect(mob.zoom).toBeGreaterThanOrEqual(0.55);
+    expect(mob.zoom).toBeGreaterThanOrEqual(0.42);
   });
 });

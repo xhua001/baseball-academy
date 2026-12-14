@@ -16,6 +16,9 @@ import {
 } from './managementEngine';
 import { addConsumableToInventory, grantPlayerExp } from './progressionEngine';
 import {
+  computeActiveChemistry,
+  computePitchArsenalMatchBonus,
+  getTraitStarMultiplier,
   incrementMatchChemistry,
   syncPlayerBreakthroughProgress,
 } from './depthProgressionEngine';
@@ -402,23 +405,27 @@ export function stepMatchPlateAppearance(
   // Resolve plate appearance
   if (!match.isTop) {
     // === PLAYER BATTING ===
-    const bStats = getEffectiveStats(batter);
-    let power = bStats.power;
+    const bStats = getEffectiveStats(batter, state.equipmentStars);
+    const activeChem = computeActiveChemistry(state);
+    let power = bStats.power + (activeChem.cleanup ? Math.round(activeChem.cleanup.clutchPowerBonus * 0.6) : 0);
     let contact = bStats.contact;
 
-    // Trait modifiers
+    // Trait modifiers (scaled by trait ★1..★5 star level!)
     const [b1, b2, b3] = match.bases;
     if (batter.traits.includes('bases_loaded_king') && (b2 || b3)) {
-      power += 15;
-      contact += 15;
+      const m = getTraitStarMultiplier(batter.traitStars?.bases_loaded_king ?? 1);
+      power += Math.round(15 * m);
+      contact += Math.round(15 * m);
     }
     if (batter.traits.includes('clutch_soul') && match.playerScore < match.rivalScore) {
-      power += 10;
-      contact += 10;
+      const m = getTraitStarMultiplier(batter.traitStars?.clutch_soul ?? 1);
+      power += Math.round(10 * m);
+      contact += Math.round(10 * m);
     }
     if (batter.traits.includes('absolute_ace') && (b2 || b3 || match.inning >= 8)) {
-      power = Math.round(power * 1.2);
-      contact = Math.round(contact * 1.2);
+      const m = getTraitStarMultiplier(batter.traitStars?.absolute_ace ?? 1);
+      power = Math.round(power * (1 + 0.2 * m));
+      contact = Math.round(contact * (1 + 0.2 * m));
     }
 
     // Tactic modifiers
@@ -565,22 +572,32 @@ export function stepMatchPlateAppearance(
     // === RIVAL BATTING (PLAYER PITCHING) ===
     const curPitcher =
       state.roster.find((p) => p.id === match.pitcherId) || pitcher;
-    const pStats = getEffectiveStats(curPitcher);
+    const pStats = getEffectiveStats(curPitcher, state.equipmentStars);
+    const activeChem = computeActiveChemistry(state);
+    const arsenalBonus = computePitchArsenalMatchBonus(curPitcher);
     const pMaxStam = Math.max(40, pStats.stamina + 25);
     const fatiguePenalty = match.pitcherStaminaLeft <= pMaxStam * 0.25 ? 16 : 0;
 
     let pitchPower =
       (pStats.velocity - 108) * 1.35 +
-      pStats.control * 0.45 +
-      pStats.breaking * 0.45 -
+      (pStats.control + (activeChem.battery?.controlBonus ?? 0)) * 0.45 +
+      pStats.breaking * 0.45 +
+      arsenalBonus.strikeoutBonus * 25 +
+      arsenalBonus.sluggingSuppress * 20 +
+      (activeChem.keystone ? activeChem.keystone.doublePlayBonus * 0.5 : 0) -
       fatiguePenalty +
       bonusDefense;
 
     if (curPitcher.traits.includes('absolute_ace') && (match.bases[1] || match.bases[2] || match.inning >= 8)) {
-      pitchPower *= 1.22;
+      const m = getTraitStarMultiplier(curPitcher.traitStars?.absolute_ace ?? 1);
+      pitchPower *= 1 + 0.22 * m;
     }
-    if (curPitcher.traits.includes('doctor_k')) pitchPower += 8;
-    if (curPitcher.traits.includes('intimidator')) pitchPower += 10;
+    if (curPitcher.traits.includes('doctor_k')) {
+      pitchPower += Math.round(8 * getTraitStarMultiplier(curPitcher.traitStars?.doctor_k ?? 1));
+    }
+    if (curPitcher.traits.includes('intimidator')) {
+      pitchPower += Math.round(10 * getTraitStarMultiplier(curPitcher.traitStars?.intimidator ?? 1));
+    }
 
     if (tactic === 'pitch_challenge') pitchPower += 10;
     if (tactic === 'pitch_corner') pitchPower += 12;

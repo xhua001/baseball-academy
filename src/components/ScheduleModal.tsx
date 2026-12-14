@@ -152,7 +152,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
           ))}
         </div>
         <span className="badge badge-ssr">
-          🏆 练习赛制霸：{defeatedSet.size} / {PRACTICE_RIVAL_COUNT} 校（赢球可 3 选 1 挖角！）
+          🏆 练习赛制霸：{defeatedSet.size} / {PRACTICE_RIVAL_COUNT} 校（练兵刷 EXP+35% & 锻造素材，招揽仅限四大全国赛！）
         </span>
       </div>
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   GameState,
   RivalCharacterId,
@@ -136,6 +136,27 @@ export const StoryDialogModal: React.FC<StoryDialogModalProps> = ({
   const [showLog, setShowLog] = useState(false);
   const [flashKey, setFlashKey] = useState(0);
   const [choicePicked, setChoicePicked] = useState<OpeningChoiceOption['id'] | null>(null);
+  const finishedRef = useRef(false);
+  const onFinishRef = useRef(onFinish);
+  onFinishRef.current = onFinish;
+
+  const safeFinish = () => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    onFinishRef.current();
+  };
+
+  // Reset all local cutscene state cleanly when node.id changes
+  useEffect(() => {
+    finishedRef.current = false;
+    setIntroStage(isOpeningNode ? 0 : 2);
+    setIdx(0);
+    setTypedChars(0);
+    setAutoPlay(false);
+    setHideUi(false);
+    setShowLog(false);
+    setChoicePicked(null);
+  }, [node.id, isOpeningNode]);
 
   const currentLine = allLines[Math.min(idx, allLines.length - 1)];
   const isLast = idx >= allLines.length - 1;
@@ -196,18 +217,18 @@ export const StoryDialogModal: React.FC<StoryDialogModalProps> = ({
     return () => window.clearTimeout(timer);
   }, [typedChars, currentLine.text, introStage]);
 
-  // Auto-play advance
+  // Auto-play advance (uses ref so parent re-renders never reset timer!)
   useEffect(() => {
     if (introStage !== 2 || !autoPlay || !isTypingDone || showOpeningChoices || showLog || hideUi) return;
     const timer = window.setTimeout(() => {
       if (isLast) {
-        onFinish();
+        safeFinish();
       } else {
         setIdx((i) => i + 1);
       }
     }, 2100);
     return () => window.clearTimeout(timer);
-  }, [introStage, autoPlay, isTypingDone, isLast, showOpeningChoices, showLog, hideUi, onFinish]);
+  }, [introStage, autoPlay, isTypingDone, isLast, showOpeningChoices, showLog, hideUi]);
 
   // Determine current full-screen CG & camera motion
   const openingShot = isOpeningNode
@@ -225,9 +246,10 @@ export const StoryDialogModal: React.FC<StoryDialogModalProps> = ({
             ? openingShot.bg
             : mood.defaultBg;
 
-  const resolvedBgUrl =
-    activeBgPath.startsWith('http') || activeBgPath.startsWith('/') || activeBgPath.startsWith('./')
-      ? activeBgPath
+  const resolvedBgUrl = activeBgPath.startsWith('http') || activeBgPath.startsWith('/')
+    ? activeBgPath
+    : activeBgPath.startsWith('./')
+      ? `${import.meta.env.BASE_URL}${activeBgPath.slice(2)}`
       : `${import.meta.env.BASE_URL}${activeBgPath}`;
 
   const activeCamera =
@@ -334,7 +356,7 @@ export const StoryDialogModal: React.FC<StoryDialogModalProps> = ({
       return;
     }
     if (isLast) {
-      onFinish();
+      safeFinish();
     } else {
       setIdx((i) => i + 1);
     }
@@ -587,7 +609,20 @@ export const StoryDialogModal: React.FC<StoryDialogModalProps> = ({
             <button className="btn btn-sm btn-light" onClick={() => setHideUi(true)}>
               👁 赏图
             </button>
-            <button className="btn btn-sm btn-light" onClick={onFinish}>
+            <button
+              className="btn btn-sm btn-light"
+              onClick={() => {
+                if (isOpeningNode && !isReplay && !choicePicked && onApplyOpeningChoice) {
+                  // Jump straight to final line & show the 3-choice opening oath instead of forfeiting it!
+                  setIntroStage(2);
+                  const lastIdx = allLines.length - 1;
+                  setIdx(lastIdx);
+                  setTypedChars(allLines[lastIdx].text.length);
+                  return;
+                }
+                safeFinish();
+              }}
+            >
               ⏭ 跳过
             </button>
           </div>
@@ -670,9 +705,10 @@ export const StoryDialogModal: React.FC<StoryDialogModalProps> = ({
                 color: '#fff',
               }}
               onClick={() => {
+                if (finishedRef.current) return;
                 setChoicePicked(opt.id);
                 onApplyOpeningChoice?.(opt.id);
-                onFinish();
+                safeFinish();
               }}
             >
               <span style={{ fontWeight: 900, fontSize: 14.5 }}>{opt.label}</span>

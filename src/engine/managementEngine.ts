@@ -299,9 +299,19 @@ export function getPendingMatchesForCurrentMonth(state: GameState): string[] {
   const pending: string[] = [];
   if (state.activeBracket && state.activeBracket.status === 'in_progress') {
     pending.push(`${state.activeBracket.title}（第 ${state.activeBracket.currentRound} 轮待出战）`);
-  }
-  if (state.month === 10 && !(state.completedPeriodsThisMonth || []).includes('mid')) {
-    pending.push(`高${state.year}年 10月国庆赛会`);
+  } else if (
+    (state.month === 10 || state.month === 1 || state.month === 5 || state.month === 8) &&
+    !state.matchThisMonthDone
+  ) {
+    const label =
+      state.month === 10
+        ? '10月全国国庆杯'
+        : state.month === 1
+          ? '1月全国新年杯'
+          : state.month === 5
+            ? '5月全国春季锦标赛'
+            : '8月全国夏季总决赛';
+    pending.push(`高${state.year}年 ${label}`);
   }
   const monthScheduled = (state.scheduledMatches || []).filter(
     (m) => m.year === state.year && m.month === state.month && m.status === 'scheduled'

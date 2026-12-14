@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { GameState } from '../engine/types';
 import { ExtractionCampSession } from '../data/breakthroughs';
 import {
@@ -56,7 +56,11 @@ export const TrainingCampModal: React.FC<TrainingCampModalProps> = ({
     setSession((prev) => resolveCampBattle(prev, teamRating, tactic));
   };
 
+  const claimingRef = useRef(false);
+
   const handleCommitExit = (extractedSafely: boolean) => {
+    if (claimingRef.current) return;
+    claimingRef.current = true;
     audioEngine.playSfx(extractedSafely ? 'levelup' : 'mitt');
     const res = finishExtractionCamp(state, session, extractedSafely);
     onComplete(res.summary);

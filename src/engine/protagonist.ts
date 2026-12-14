@@ -12,6 +12,10 @@ import {
   ROOKIE_GIVEN_NAMES_MALE,
   ROOKIE_SURNAMES,
 } from '../data/events';
+import {
+  getAptitudeDefenseMultiplier,
+  getEquipmentStarMultiplier,
+} from './depthProgressionEngine';
 
 export const ALL_POSITIONS: Position[] = [
   'P',
@@ -354,20 +358,38 @@ export function assignDefaultLineup(roster: Player[]): void {
   }
 }
 
-export function getEffectiveStats(player: Player): PlayerStats {
+export function getEffectiveStats(
+  player: Player,
+  equipmentStars?: Record<string, number>
+): PlayerStats {
   const s: PlayerStats = { ...player.stats };
   for (const eqId of player.equipmentIds) {
     const eq = EQUIPMENTS.find((e) => e.id === eqId);
     if (!eq) continue;
+    const star = equipmentStars?.[eqId] ?? 1;
+    const mult = getEquipmentStarMultiplier(star);
     for (const [k, v] of Object.entries(eq.statBonus)) {
       const key = k as keyof PlayerStats;
       if (typeof v === 'number') {
-        s[key] += v;
+        s[key] += Math.round(v * mult);
       }
     }
+    // ★5 max-star bonus perk (+4 to primary stat)
+    if (star >= 5) {
+      if (eq.slot === 'bat') s.power += 4;
+      else if (eq.slot === 'glove') s.control += 4;
+      else if (eq.slot === 'cleats') s.speed += 4;
+      else if (eq.slot === 'charm') s.stamina += 4;
+    }
   }
-  const maxStat = player.isEasterEggSSR ? 115 : player.rarity === 'SSR' ? 110 : 99;
-  const maxVel = player.isEasterEggSSR ? 168 : player.rarity === 'SSR' ? 165 : 160;
+  const aptGrade = player.positionAptitudes?.[player.position] ?? 'S';
+  const aptMult = getAptitudeDefenseMultiplier(aptGrade);
+  if (aptMult !== 1) {
+    s.defense = Math.round(s.defense * aptMult);
+  }
+  const capBonus = player.statCapBonus ?? 0;
+  const maxStat = (player.isEasterEggSSR ? 115 : player.rarity === 'SSR' ? 110 : 99) + capBonus;
+  const maxVel = (player.isEasterEggSSR ? 168 : player.rarity === 'SSR' ? 165 : 160) + Math.min(4, Math.floor(capBonus / 2));
   s.power = Math.min(maxStat, s.power);
   s.contact = Math.min(maxStat, s.contact);
   s.speed = Math.min(maxStat, s.speed);
@@ -381,8 +403,11 @@ export function getEffectiveStats(player: Player): PlayerStats {
   return s;
 }
 
-export function getPlayerOverall(player: Player): number {
-  const s = getEffectiveStats(player);
+export function getPlayerOverall(
+  player: Player,
+  equipmentStars?: Record<string, number>
+): number {
+  const s = getEffectiveStats(player, equipmentStars);
   const batScore = (s.power + s.contact + s.speed + s.defense + s.arm) / 5;
   const pitchScore =
     ((s.velocity - 105) * 1.5 + s.control + s.breaking + s.stamina) / 4;
@@ -395,12 +420,15 @@ export function getPlayerOverall(player: Player): number {
   return Math.round(batScore);
 }
 
-export function getTeamRating(roster: Player[]): number {
+export function getTeamRating(
+  roster: Player[],
+  equipmentStars?: Record<string, number>
+): number {
   const active = roster.filter((p) => p.battingOrder !== null || p.isStartingPitcher);
   const list = active.length > 0 ? active : roster;
   if (list.length === 0) return 40;
   const avg =
-    list.reduce((sum, p) => sum + getPlayerOverall(p), 0) / list.length;
+    list.reduce((sum, p) => sum + getPlayerOverall(p, equipmentStars), 0) / list.length;
   return Math.round(avg);
 }
 

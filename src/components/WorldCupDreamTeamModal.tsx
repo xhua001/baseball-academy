@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { GameState } from '../engine/types';
 import { getTeamRating } from '../engine/protagonist';
 import {
@@ -30,15 +30,24 @@ export const WorldCupDreamTeamModal: React.FC<Props> = ({
     'r03_kurosawa',
     'r04_mikage',
   ]);
-  const [phase, setPhase] = useState<'draft' | 'tournament' | 'champion' | 'eliminated'>('draft');
+  const [phase, setPhase] = useState<'draft' | 'tournament' | 'champion' | 'eliminated'>(
+    state.u18WorldCupWon ? 'champion' : 'draft'
+  );
   const [roundIdx, setRoundIdx] = useState(0);
   const [roundLogs, setRoundLogs] = useState<
     { round: string; opp: string; score: string; won: boolean; highlight: string }[]
   >([]);
+  const roundLockRef = useRef(false);
 
-  const baseRating = getTeamRating(state.roster);
+  const baseRating = getTeamRating(state.roster, state.equipmentStars);
   const bonus = computeDreamTeamBonus(selectedRivals);
-  const roundOpponents = [U18_WORLD_OPPONENTS[1], U18_WORLD_OPPONENTS[3], U18_WORLD_OPPONENTS[4]];
+  // Randomly pair QF (Australia or Korea) & SF (Cuba or Japan) -> Final (USA) so all 5 nations are reachable!
+  const roundOpponents = useMemo(() => {
+    const qf = U18_WORLD_OPPONENTS[Math.random() < 0.5 ? 0 : 1];
+    const sf = U18_WORLD_OPPONENTS[Math.random() < 0.5 ? 2 : 3];
+    const fn = U18_WORLD_OPPONENTS[4];
+    return [qf, sf, fn];
+  }, []);
 
   const toggleRival = (id: string) => {
     setSelectedRivals((prev) => {
@@ -49,6 +58,8 @@ export const WorldCupDreamTeamModal: React.FC<Props> = ({
   };
 
   const playNextRound = () => {
+    if (roundLockRef.current || phase !== 'tournament') return;
+    roundLockRef.current = true;
     const opp = roundOpponents[roundIdx];
     const res = simulateU18Round(baseRating, bonus, opp);
     const entry = {
@@ -63,29 +74,35 @@ export const WorldCupDreamTeamModal: React.FC<Props> = ({
     if (res.won) {
       audioEngine.playSfx('levelup');
       if (roundIdx >= roundOpponents.length - 1) {
-        // WORLD CHAMPION!!
-        state.funds += 6000;
-        state.reputation += 120;
-        state.championshipsCount = (state.championshipsCount ?? 0) + 1;
-        state.trophies.push({
-          year: state.year,
-          tournament: 'U18世界中学生棒球大赛',
-          title: `中国梦之队世界总冠军（力克${opp.name}）`,
-        });
-        state.newsTicker.unshift(
-          `🏆🇨🇳 举国欢腾！${state.schoolName}领衔中国梦之队勇夺【U18 世界中学生棒球大赛总冠军】！`
-        );
-        unlockMemorialCg('cg_u18_champions');
-        onUpdateState();
-        onNotify('🏆🇨🇳 恭喜夺得 U18 世界中学生棒球总冠军！已解锁纪念 CG！');
+        if (!state.u18WorldCupWon) {
+          state.u18WorldCupWon = true;
+          state.funds += 6000;
+          state.reputation += 120;
+          state.championshipsCount = (state.championshipsCount ?? 0) + 1;
+          state.trophies.push({
+            year: state.year,
+            tournament: 'U18世界中学生棒球大赛',
+            title: `中国梦之队世界总冠军（力克${opp.name}）`,
+          });
+          state.newsTicker.unshift(
+            `🏆🇨🇳 举国欢腾！${state.schoolName}领衔中国梦之队勇夺【U18 世界中学生棒球大赛总冠军】！`
+          );
+          unlockMemorialCg('cg_u18_champions');
+          onUpdateState();
+          onNotify('🏆🇨🇳 恭喜夺得 U18 世界中学生棒球总冠军！已解锁纪念 CG！');
+        }
         setPhase('champion');
       } else {
         setRoundIdx((r) => r + 1);
+        roundLockRef.current = false;
       }
     } else {
       audioEngine.playSfx('click');
-      state.reputation += 35;
-      onUpdateState();
+      if (!state.u18ConsolationAwarded) {
+        state.u18ConsolationAwarded = true;
+        state.reputation += 35;
+        onUpdateState();
+      }
       setPhase('eliminated');
     }
   };
@@ -267,7 +284,7 @@ export const WorldCupDreamTeamModal: React.FC<Props> = ({
                 🏆🇨🇳 中国梦之队 · U18 世界中学生棒球大赛总冠军！
               </div>
               <div style={{ fontSize: 13, color: '#334155', textAlign: 'center' }}>
-                从上海申江中学出发，携手一生之敌站上世界棒球之巅！纪念 CG 已永久收录进「📸 青春相册」。
+                从{state.schoolName}出发，携手一生之敌站上世界棒球之巅！纪念 CG 已永久收录进「📸 青春相册」。
               </div>
               <button className="btn btn-gold" onClick={onClose}>
                 ✨ 载誉归国，迎接毕业盛典
@@ -285,6 +302,7 @@ export const WorldCupDreamTeamModal: React.FC<Props> = ({
                 <button
                   className="btn btn-primary"
                   onClick={() => {
+                    roundLockRef.current = false;
                     setRoundIdx(0);
                     setRoundLogs([]);
                     setPhase('draft');

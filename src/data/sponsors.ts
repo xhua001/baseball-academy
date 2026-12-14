@@ -99,7 +99,7 @@ export const SPONSORS: SponsorDef[] = [
   },
   {
     id: 'sp_kanto_tv',
-    name: '关东电视体育台',
+    name: '申江电视体育台',
     icon: '📺',
     tier: 3,
     tierLabel: 'T3 跨区品牌',

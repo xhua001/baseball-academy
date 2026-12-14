@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { NewGamePlusData } from '../engine/types';
 import { SaveSlotId, SaveSlotMeta } from '../engine/saveManager';
 import { ScenicBaseballBg, ManagerPortrait } from '../renderer/animeArt';
+import { MemorialGalleryModal } from './MemorialGalleryModal';
 
 interface Props {
   saveSlots: SaveSlotMeta[];
@@ -18,6 +19,7 @@ export const TitleScreen: React.FC<Props> = ({
 }) => {
   const [showLoad, setShowLoad] = useState(false);
   const [showHof, setShowHof] = useState(false);
+  const [showGallery, setShowGallery] = useState(false);
 
   const hasAnySave = saveSlots.some((s) => s.exists);
 
@@ -31,7 +33,7 @@ export const TitleScreen: React.FC<Props> = ({
         </header>
         <p className="title-description">建起你的棒球部，带队打进夏季全国大赛。</p>
         <div className="title-cast" aria-label="社团经理人">
-          {([['xiaoxia', '林小夏'], ['zhiqiu', '苏知秋'], ['yuzhi', '白羽织']] as const).map(([id, name]) => (
+          {([['xiaoxia', '林小夏'], ['zhiqiu', '苏知秋'], ['yuzhi', '白书瑶']] as const).map(([id, name]) => (
             <figure key={id}><ManagerPortrait managerId={id} level={1} size={64} /><figcaption>{name}</figcaption></figure>
           ))}
         </div>
@@ -39,6 +41,7 @@ export const TitleScreen: React.FC<Props> = ({
           <button className="btn title-new" onClick={onStartNew}>开启新的高中三年 <span aria-hidden="true">→</span></button>
           {hasAnySave && <button className="btn btn-light" onClick={() => setShowLoad(true)}>继续游玩（读档）</button>}
           <button className="btn btn-light" onClick={() => setShowHof(true)}>名人堂（{ngPlus.hallOfFame.length}）</button>
+          <button className="btn btn-light" onClick={() => setShowGallery(true)}>📸 青春相册</button>
         </div>
         <details className="title-notes">
           <summary>学期与赛事</summary>
@@ -138,6 +141,7 @@ export const TitleScreen: React.FC<Props> = ({
           </div>
         </div>
       )}
+      {showGallery && <MemorialGalleryModal onClose={() => setShowGallery(false)} />}
     </div>
   );
 };

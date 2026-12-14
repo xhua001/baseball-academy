@@ -261,7 +261,7 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'narrator',
         side: 'center',
-        text: '冬训后的部室里，电视正转播关西强豪邀请赛。银发右投一记 158km/h 火球将四棒直接三振。',
+        text: '冬训后的部室里，电视正转播华北强豪邀请赛。银发右投一记 158km/h 火球将四棒直接三振。',
       },
       {
         speaker: 'r01_amagi',
@@ -379,7 +379,7 @@ export const STORY_NODES: StoryNodeDef[] = [
     id: 'm07_summer_clash',
     act: 2,
     order: 7,
-    title: '盛夏宿命·东都与帝王',
+    title: '盛夏宿命·岭南与帝王',
     subtitle: '高二 8 月 · 全国总决赛烈日决战',
     mood: 'summer',
     triggerType: 'monthly',
@@ -402,7 +402,7 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'r01_amagi',
         side: 'right',
-        text: '球速已经突破 160 公里。若你能穿过苍龙的炮火站到决赛，我便用全力迎接你。',
+        text: '球速已经突破 160 公里。若你能穿过广州岭南执信的炮火站到决赛，我便用全力迎接你。',
       },
       {
         speaker: 'protagonist',
@@ -471,7 +471,7 @@ export const STORY_NODES: StoryNodeDef[] = [
     act: 3,
     order: 9,
     title: '最后的春天·击碎神话',
-    subtitle: '高三 5 月 · 春甲宿命终章',
+    subtitle: '高三 5 月 · 全国春季锦标赛宿命终章',
     mood: 'sakura',
     triggerType: 'monthly',
     triggerYear: 3,
@@ -499,7 +499,7 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'r02_shiratori',
         side: 'right',
-        text: '（摘帽微笑）完美的反方向安打……是我输了。带着这份锐气，夏天去征服大阪的帝王吧。',
+        text: '（摘帽微笑）完美的反方向安打……是我输了。带着这份锐气，夏天去征服北京的帝王吧。',
       },
     ],
     lossLines: [
@@ -536,7 +536,7 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'r04_mikage',
         side: 'right',
-        text: '这里面记录着苍龙打线的习性与北京燕园附中沈凌云 161km/h 速球的配球规律。蓉城七中没能走完的路，交给你了。',
+        text: '这里面记录着广州岭南执信打线的习性与北京燕园附中沈凌云 161km/h 速球的配球规律。蓉城七中没能走完的路，交给你了。',
       },
       {
         speaker: 'protagonist',
@@ -571,7 +571,7 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'narrator',
         side: 'center',
-        text: '高三最后的盛全国夏季总决赛子园。四万名观众的欢呼如雷贯耳，所有宿命在这一月迎来最终清算。',
+        text: '高三最后的盛夏全国夏季总决赛。四万名观众的欢呼如雷贯耳，所有宿命在这一月迎来最终清算。',
       },
       {
         speaker: 'r03_kurosawa',
@@ -605,7 +605,7 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'manager_xiaoxia',
         side: 'left',
-        text: '大家已经拼尽最后一丝力气了……能和天城、黑泽打出这样的名局，我们的夏天已经无怨无悔！',
+        text: '大家已经拼尽最后一丝力气了……能和沈凌云、秦烈阳打出这样的名局，我们的夏天已经无怨无悔！',
       },
     ],
     reward: {
@@ -630,7 +630,7 @@ export const STORY_NODES: StoryNodeDef[] = [
       {
         speaker: 'narrator',
         side: 'center',
-        text: '毕业前夕的黄昏球场，晚风送来四封来自全国各地的致意——天城的职棒战书、顾清寒的明信片、谢知行的球探寄语，还有校门口喊着“再打一球”的秦烈阳。',
+        text: '毕业前夕的黄昏球场，晚风送来四封来自全国各地的致意——沈凌云的职棒战书、顾清寒的明信片、谢知行的球探寄语，还有校门口喊着“再打一球”的秦烈阳。',
       },
       {
         speaker: 'r03_kurosawa',

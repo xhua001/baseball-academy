@@ -92,7 +92,7 @@ export const MatchView: React.FC<Props> = ({
     }
   }, [match.finished, match.playerWon]);
 
-  // Start match or lifelong-rival duel BGM
+  // Start match or lifelong-rival duel BGM (App.tsx owns campus/story BGM transitions on return)
   useEffect(() => {
     if (rivalChar) {
       audioEngine.playSfx('rival_sting');
@@ -100,9 +100,6 @@ export const MatchView: React.FC<Props> = ({
     } else {
       audioEngine.startBgm('match');
     }
-    return () => {
-      audioEngine.startBgm('campus');
-    };
   }, [rivalChar]);
 
   // Canvas render loop
@@ -159,7 +156,7 @@ export const MatchView: React.FC<Props> = ({
     const next = stepMatchPlateAppearance({ ...matchRef.current }, gameState, tactic, true);
     if (next.lastPlayAnim.type === 'hr') audioEngine.playSfx('hr');
     else if (next.lastPlayAnim.type === 'hit') audioEngine.playSfx('bat');
-    else audioEngine.playSfx('mitt');
+    else if (next.lastPlayAnim.type === 'out') audioEngine.playSfx('mitt');
     setMatch({ ...next });
     triggerHrIfNeeded(next);
   };

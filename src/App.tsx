@@ -873,7 +873,7 @@ export const App: React.FC = () => {
               </button>
             );
           })()}
-          {(state.year === 3 || state.championshipsCount >= 1) && (
+          {(state.year === 3 || state.freePlayMode) && !state.u18WorldCupWon && (
             <button
               className="btn btn-sm btn-gold"
               style={{ minHeight: 28, padding: '2px 9px', border: '1.5px solid #dc2626' }}
@@ -1095,7 +1095,7 @@ export const App: React.FC = () => {
             top: 64,
             left: '50%',
             transform: 'translateX(-50%)',
-            zIndex: 100,
+            zIndex: 150,
             background: 'rgba(15, 23, 42, 0.92)',
             color: '#fef08a',
             padding: '7px 16px',
@@ -1243,6 +1243,7 @@ export const App: React.FC = () => {
 
       {activeStoryModal && !state.graduated && (
         <StoryDialogModal
+          key={activeStoryModal.node.id}
           state={state}
           node={activeStoryModal.node}
           isReplay={activeStoryModal.isReplay}
@@ -1318,22 +1319,29 @@ export const App: React.FC = () => {
             const eq = EQUIPMENTS.find((e) => e.id === eqId);
             const p = state.roster.find((pl) => pl.id === playerId);
             if (!eq || !p) return;
+            const replaceSameSlot = () => {
+              p.equipmentIds = p.equipmentIds.filter((existingId) => {
+                const existing = EQUIPMENTS.find((e) => e.id === existingId);
+                return existing ? existing.slot !== eq.slot : true;
+              });
+              p.equipmentIds.push(eqId);
+            };
             const owned = state.inventoryEquipment.includes(eqId);
             const equipped = p.equipmentIds.includes(eqId);
             if (!owned || equipped) {
               if (eq.cost <= 0 || state.funds < eq.cost) return;
               state.funds -= eq.cost;
               const res = acquireOrUpgradeEquipmentStar(state, eqId);
-              if (!equipped) p.equipmentIds.push(eqId);
+              if (!equipped) replaceSameSlot();
               audioEngine.playSfx('levelup');
               setState({ ...state });
               showToast(res.summary);
               return;
             }
-            p.equipmentIds.push(eqId);
+            replaceSameSlot();
             audioEngine.playSfx('click');
             setState({ ...state });
-            showToast(`已为 ${p.name} 免费装备【${eq.name}】！`);
+            showToast(`已为 ${p.name} 装备【${eq.name}】（同槽位自动替换）！`);
           }}
           onLearnTrait={(playerId, traitId) => {
             const tr = TRAITS.find((t) => t.id === traitId);
@@ -1716,11 +1724,10 @@ export const App: React.FC = () => {
             setState({ ...state });
             showToast('已进入无尽自由经营模式！');
           }}
-          onNewGamePlus={() => {
+          onNewGamePlus={(chosenManagerId) => {
             const protag = state.roster.find((p) => p.isProtagonist);
-            const mgr = gradReport.endingManagerId
-              ? MANAGER_MAP[gradReport.endingManagerId]
-              : null;
+            const finalMgrId = chosenManagerId ?? gradReport.endingManagerId;
+            const mgr = finalMgrId ? MANAGER_MAP[finalMgrId] : null;
             const updatedNg = saveGraduationToNewGamePlus(
               state,
               {
@@ -1734,7 +1741,7 @@ export const App: React.FC = () => {
                 endingManagerName: mgr ? mgr.name : null,
                 completedAt: new Date().toISOString(),
               },
-              gradReport.endingManagerId,
+              finalMgrId,
               mgr ? mgr.heirloomId : null
             );
             setNgPlus(updatedNg);

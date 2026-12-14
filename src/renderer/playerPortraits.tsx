@@ -7,7 +7,7 @@ import { paintPlayer } from './playerArt';
 const managers = {
   xiaoxia: { name: '林小夏', color: '#ffdc86', upgrade: '夏日柠檬应援' },
   zhiqiu: { name: '苏知秋', color: '#b4e2df', upgrade: '战术眼镜' },
-  yuzhi: { name: '白羽织', color: '#efc9dc', upgrade: '星光应援' },
+  yuzhi: { name: '白书瑶', color: '#efc9dc', upgrade: '星光应援' },
 };
 
 export function ManagerPortrait({ managerId, level = 1, size = 140, className = '' }: {

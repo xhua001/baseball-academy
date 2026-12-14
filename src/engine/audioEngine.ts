@@ -234,16 +234,30 @@ class AudioEngine {
   private attachUnlockListeners(): void {
     if (this.unlockListenersAttached || typeof window === 'undefined') return;
     this.unlockListenersAttached = true;
-    const unlock = () => {
-      window.removeEventListener('pointerdown', unlock);
-      window.removeEventListener('keydown', unlock);
+    const events: (keyof WindowEventMap)[] = ['pointerdown', 'touchend', 'click', 'keydown'];
+    const detach = () => {
+      for (const ev of events) window.removeEventListener(ev, unlock);
       this.unlockListenersAttached = false;
-      if (this.ctx && this.ctx.state === 'suspended') {
-        this.ctx.resume().catch(() => {});
-      }
     };
-    window.addEventListener('pointerdown', unlock, { passive: true });
-    window.addEventListener('keydown', unlock, { passive: true });
+    const unlock = () => {
+      if (!this.ctx) {
+        detach();
+        return;
+      }
+      if (this.ctx.state === 'running') {
+        detach();
+        return;
+      }
+      this.ctx
+        .resume()
+        .then(() => {
+          if (this.ctx && this.ctx.state === 'running') {
+            detach();
+          }
+        })
+        .catch(() => {});
+    };
+    for (const ev of events) window.addEventListener(ev, unlock, { passive: true });
   }
 
   private ensureContext(): AudioContext | null {

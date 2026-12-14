@@ -5,7 +5,7 @@ type Point = readonly [number, number];
 type Context = CanvasRenderingContext2D;
 
 export function facilityArtUrl(id: string) {
-  return `./assets/academy/facilities/${id}.png`;
+  return `${import.meta.env.BASE_URL}assets/academy/facilities/${id}.png`;
 }
 
 const sprites = new Map<string, { image: HTMLImageElement; anchor: number[] }>();
@@ -85,11 +85,18 @@ function noise(x: number, y: number) {
 }
 
 // A distant commuter town, drawn at half resolution so its detail stays behind the sprites.
-function paintTown(ctx: Context, width: number, height: number, p: Season, weather: WeatherType) {
+function paintTown(
+  ctx: Context,
+  width: number,
+  height: number,
+  p: Season,
+  weather: WeatherType,
+  horizonOverride?: number
+) {
   ctx.save();
   ctx.scale(2, 2);
   const w = width / 2, h = height / 2;
-  const horizon = Math.round(h * .20);
+  const horizon = Math.max(22, Math.min(Math.round(h * .20), horizonOverride ?? Math.round(h * .20)));
   const sky = ctx.createLinearGradient(0, 0, 0, Math.max(1, horizon));
   sky.addColorStop(0, p.sky);
   sky.addColorStop(1, p.air);
@@ -160,7 +167,9 @@ function paintTown(ctx: Context, width: number, height: number, p: Season, weath
 function paintGround(ctx: Context, width: number, height: number, cols: number, rows: number,
   ox: number, oy: number, zoom: number, weather: WeatherType, grid: boolean) {
   const p = seasons[weather];
-  paintTown(ctx,width,height,p,weather);
+  // Anchor distant horizon safely above the north corner & rear townhouses
+  const safeHorizon = Math.round((oy - 3.6 * 16 * zoom) / 2);
+  paintTown(ctx,width,height,p,weather,safeHorizon);
   ctx.save();
   ctx.translate(ox,oy);
   ctx.scale(zoom,zoom);
@@ -177,8 +186,8 @@ function paintGround(ctx: Context, width: number, height: number, cols: number, 
       line(ctx,[iso(xx,yy),iso(xx+(horizontal?.48:0),yy+(horizontal?0:.48))],'#e1ddc6',1.5);
     }
   }
-  street(-1.68,-1.68,cols+2.8,-.77,true);
-  street(-1.68,-.78,-.77,rows+3.0,false);
+  street(-1.68,-1.68,cols+0.95,-.77,true);
+  street(-1.68,-.78,-.77,rows+1.85,false);
 
   const tree = (x: number, y: number, size: number, flowering: boolean) => {
     const [tx,ty]=iso(x,y);
@@ -219,34 +228,27 @@ function paintGround(ctx: Context, width: number, height: number, cols: number, 
     tree(i+.2,-2.25,11,i%2===0);
     townHouse(i+2,-3.05,i+1);
   }
-  // Southeast scenic campus canal + stone footbridge
+  // Southeast scenic campus canal + twin stone footbridges
   footprint(cols + 1.0, -1.8, cols + 2.55, rows + 3.2, '#e3d8b8');
   footprint(cols + 1.15, -1.7, cols + 2.4, rows + 3.1, p.water, '#74b8c8');
-  // Water sparkles along canal
   for (let r = 0; r < rows + 2; r += 1.4) {
     const [wx, wy] = iso(cols + 1.75, r);
     line(ctx, [[wx - 6, wy], [wx + 6, wy + 3]], 'rgba(255,255,255,0.55)', 1.2);
   }
-  // Arched stone bridge over canal
+  // Mid-campus arched stone bridge over canal
   const brY = Math.floor(rows * 0.52);
   footprint(cols + 0.9, brY - 0.55, cols + 2.65, brY + 0.55, '#d6ccb2', '#8f8672');
   line(ctx, [iso(cols + 0.95, brY - 0.5, 5), iso(cols + 2.6, brY - 0.5, 5)], '#a89f87', 2);
   line(ctx, [iso(cols + 0.95, brY + 0.5, 5), iso(cols + 2.6, brY + 0.5, 5)], '#a89f87', 2);
 
-  // Front avenue & Red-brick Shanghai School Archway Gate at southern entrance
-  street(-1.4, rows + 0.85, cols + 2.8, rows + 1.85, true);
-  const gxMid = Math.floor(cols * 0.45);
-  for (const pillarX of [gxMid - 0.8, gxMid + 0.8]) {
-    const [px, py] = iso(pillarX, rows + 0.48);
-    ctx.fillStyle = '#a64438';
-    ctx.fillRect(px - 5, py - 24, 10, 24);
-    ctx.fillStyle = '#f5e6c8';
-    ctx.fillRect(px - 6, py - 26, 12, 4);
-  }
-  const [gL, gR] = [iso(gxMid - 0.8, rows + 0.48, 22), iso(gxMid + 0.8, rows + 0.48, 22)];
-  line(ctx, [gL, gR], '#99342b', 6);
-  line(ctx, [[gL[0], gL[1] - 3], [gR[0], gR[1] - 3]], '#facc15', 2);
+  // Front avenue aligned flush with west street (-1.68) + proper bridge deck across canal
+  street(-1.68, rows + 0.85, cols + 0.95, rows + 1.85, true);
+  footprint(cols + 0.9, rows + 0.8, cols + 2.65, rows + 1.9, '#c7c1ae', '#7d7868');
+  line(ctx, [iso(cols + 0.95, rows + 0.82, 5), iso(cols + 2.6, rows + 0.82, 5)], '#9f967f', 2);
+  line(ctx, [iso(cols + 0.95, rows + 1.88, 5), iso(cols + 2.6, rows + 1.88, 5)], '#9f967f', 2);
+  street(cols + 2.6, rows + 0.85, cols + 4.2, rows + 1.85, true);
 
+  const gxMid = Math.floor(cols * 0.45);
   // Foreground sakura/sycamore trees along front avenue & canal bank
   for (let i = 1; i < cols; i += 3.5) {
     if (Math.abs(i - gxMid) > 1.6) tree(i, rows + 2.2, 10, i % 2 < 1);
@@ -299,6 +301,17 @@ function paintGround(ctx: Context, width: number, height: number, cols: number, 
       }
     }
   }
+  // Draw Red-brick Shanghai School Archway Gate AFTER lawn & walls so it frames the entrance cleanly!
+  for (const pillarX of [gxMid - 0.85, gxMid + 0.85]) {
+    const [px, py] = iso(pillarX, rows + 0.72);
+    ctx.fillStyle = '#a64438';
+    ctx.fillRect(px - 5, py - 26, 10, 26);
+    ctx.fillStyle = '#f5e6c8';
+    ctx.fillRect(px - 6, py - 28, 12, 4);
+  }
+  const [gL, gR] = [iso(gxMid - 0.85, rows + 0.72, 24), iso(gxMid + 0.85, rows + 0.72, 24)];
+  line(ctx, [gL, gR], '#99342b', 6);
+  line(ctx, [[gL[0], gL[1] - 3], [gR[0], gR[1] - 3]], '#facc15', 2);
   ctx.restore();
 }
 
@@ -306,19 +319,27 @@ let groundCache: { key: string; canvas: HTMLCanvasElement } | undefined;
 
 export function drawCampusGround(ctx: Context, width: number, height: number, cols: number, rows: number,
   originX: number, originY: number, zoom: number, weather: WeatherType, grid: boolean) {
-  const key = [width,height,cols,rows,originX,originY,zoom,weather,grid].join('/');
+  const dpr = Math.max(1, Math.min(2, ctx.getTransform?.().a || 1));
+  const key = [width,height,cols,rows,originX,originY,zoom,weather,grid,dpr].join('/');
   if (groundCache?.key!==key) {
-    const canvas=typeof document==='undefined' ? null : document.createElement('canvas');
-    if (canvas) { canvas.width=width; canvas.height=height; }
+    const canvas = groundCache?.canvas ?? (typeof document==='undefined' ? null : document.createElement('canvas'));
+    const pw = Math.max(1, Math.round(width * dpr));
+    const ph = Math.max(1, Math.round(height * dpr));
+    if (canvas && (canvas.width !== pw || canvas.height !== ph)) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
     const background=canvas?.getContext('2d');
     if (!canvas || !background) {
       paintGround(ctx,width,height,cols,rows,originX,originY,zoom,weather,grid);
       return;
     }
+    background.setTransform(dpr, 0, 0, dpr, 0, 0);
+    background.clearRect(0, 0, width, height);
     paintGround(background,width,height,cols,rows,originX,originY,zoom,weather,grid);
     groundCache={key,canvas};
   }
-  ctx.drawImage(groundCache.canvas,0,0);
+  ctx.drawImage(groundCache.canvas,0,0,width,height);
 }
 
 export function drawSeasonalWeather(ctx: Context, width: number, height: number, weather: WeatherType, time: number) {

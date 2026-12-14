@@ -781,8 +781,22 @@ export const RosterModal: React.FC<{
                                 ? '免费装备'
                                 : isMax
                                   ? '已满 ★5'
-                                  : `购买叠星→★${stars + 1}`}
+                                  : eq.cost <= 0
+                                    ? '已装备传承'
+                                    : `购买叠星→★${stars + 1}`}
                           </button>
+                          {equipped && (
+                            <button
+                              className="btn btn-sm btn-light"
+                              onClick={() => {
+                                player.equipmentIds = player.equipmentIds.filter((id) => id !== eq.id);
+                                onUpdateRoster?.();
+                                onNotify?.(`已为 ${player.name} 卸下【${eq.name}】。`);
+                              }}
+                            >
+                              卸下
+                            </button>
+                          )}
                           {owned && !isMax && (
                             <button
                               className="btn btn-sm btn-gold"
@@ -1248,7 +1262,7 @@ export const MatchSelectModal: React.FC<{
                   }}
                 >
                   <div style={{ fontSize: 13, fontWeight: 800 }}>
-                    ⚾ 校际练习赛（🏆 已制霸 {defeatedSet.size}/{PRACTICE_RIVAL_COUNT} 校 · 赢球可 3 选 1 挖角！）
+                    ⚾ 校际练习赛（🏆 已制霸 {defeatedSet.size}/{PRACTICE_RIVAL_COUNT} 校 · 练兵刷 EXP+35% & 锻造素材！）
                   </div>
                   <div style={{ fontSize: 11.5, fontWeight: 800, color: '#0369a1' }}>
                     {isKoshienMonth
@@ -1413,11 +1427,33 @@ export const GraduationModal: React.FC<{
     protagonistDestination: string;
     endingManagerId: string | null;
   };
-  onNewGamePlus: () => void;
+  onNewGamePlus: (chosenManagerId?: string | null) => void;
   onContinueFreePlay: () => void;
 }> = ({ state, report, onNewGamePlus, onContinueFreePlay }) => {
-  const mgr = report.endingManagerId ? MANAGER_MAP[report.endingManagerId] : null;
+  const maxLvManagers = Object.values(state.managers)
+    .filter((m) => m.level >= 5 && MANAGER_MAP[m.id])
+    .map((m) => MANAGER_MAP[m.id]);
+
+  const [selectedMgrId, setSelectedMgrId] = useState<string | null>(
+    maxLvManagers[0]?.id ?? report.endingManagerId
+  );
+  const mgr = selectedMgrId ? MANAGER_MAP[selectedMgrId] : null;
+  const mgrLevel = selectedMgrId ? (state.managers[selectedMgrId]?.level ?? 0) : 0;
+  const isLv5Confession = Boolean(mgr && mgrLevel >= 5);
+  const cgDef = isLv5Confession && mgr ? MEMORIAL_CGS.find((c) => c.managerId === mgr.id) : undefined;
   const protag = state.roster.find((p) => p.isProtagonist);
+
+  React.useEffect(() => {
+    if (cgDef) {
+      unlockMemorialCg(cgDef.id);
+    }
+  }, [cgDef?.id]);
+
+  const cgSrc = cgDef
+    ? cgDef.imageUrl.startsWith('./')
+      ? `${import.meta.env.BASE_URL}${cgDef.imageUrl.slice(2)}`
+      : cgDef.imageUrl
+    : null;
 
   return (
     <div className="modal-backdrop">
@@ -1475,46 +1511,57 @@ export const GraduationModal: React.FC<{
               <div style={{ fontSize: 12.5 }}>{report.protagonistDestination}</div>
             </div>
 
-            {mgr && (() => {
-              const cgDef = MEMORIAL_CGS.find((c) => c.managerId === mgr.id);
-              if (cgDef) unlockMemorialCg(cgDef.id);
-              const cgSrc = cgDef
-                ? cgDef.imageUrl.startsWith('./')
-                  ? `${import.meta.env.BASE_URL}${cgDef.imageUrl.slice(2)}`
-                  : cgDef.imageUrl
-                : null;
-              return (
-                <div className="item-card ssr" style={{ gap: 6 }}>
-                  <div style={{ fontWeight: 900, color: '#be123c', fontSize: 13 }}>
-                    💖 经理人专属告白结局 · 《{mgr.endingTitle}》
-                  </div>
-                  {cgSrc && (
-                    <img
-                      src={cgSrc}
-                      alt={cgDef?.title}
-                      style={{
-                        width: '100%',
-                        maxHeight: 155,
-                        objectFit: 'cover',
-                        borderRadius: 10,
-                        border: '2px solid #f59e0b',
-                      }}
-                    />
-                  )}
-                  <p style={{ margin: 0, fontSize: 11.5, lineHeight: 1.5 }}>{mgr.endingText}</p>
-                  <div style={{ fontSize: 11, fontWeight: 800, color: '#b45309' }}>
-                    🎁 二周目继承解锁：【{mgr.heirloomName}】· 告白纪念 CG 已永久收入「📸 青春相册」！
-                  </div>
+            {maxLvManagers.length > 1 && (
+              <div className="item-card" style={{ gap: 6 }}>
+                <div style={{ fontWeight: 900, color: '#be123c', fontSize: 12.5 }}>
+                  💌 多位经理达到 Lv.5 满级！请选择你要赴约的毕业告白对象：
                 </div>
-              );
-            })()}
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {maxLvManagers.map((m) => (
+                    <button
+                      key={m.id}
+                      className={`btn btn-sm ${selectedMgrId === m.id ? 'btn-gold' : 'btn-light'}`}
+                      onClick={() => setSelectedMgrId(m.id)}
+                    >
+                      💖 {m.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {mgr && (
+              <div className="item-card ssr" style={{ gap: 6 }}>
+                <div style={{ fontWeight: 900, color: '#be123c', fontSize: 13 }}>
+                  💖 经理人专属{isLv5Confession ? '告白' : ''}结局 · 《{mgr.endingTitle}》
+                </div>
+                {cgSrc && (
+                  <img
+                    src={cgSrc}
+                    alt={cgDef?.title}
+                    style={{
+                      width: '100%',
+                      maxHeight: 155,
+                      objectFit: 'cover',
+                      borderRadius: 10,
+                      border: '2px solid #f59e0b',
+                    }}
+                  />
+                )}
+                <p style={{ margin: 0, fontSize: 11.5, lineHeight: 1.5 }}>{mgr.endingText}</p>
+                <div style={{ fontSize: 11, fontWeight: 800, color: '#b45309' }}>
+                  🎁 二周目继承解锁：【{mgr.heirloomName}】
+                  {isLv5Confession ? ' · 告白纪念 CG 已永久收入「📸 青春相册」！' : ''}
+                </div>
+              </div>
+            )}
 
             {/* Graduation Pro Baseball Draft Report */}
             <div className="item-card" style={{ gap: 4 }}>
               <div style={{ fontWeight: 900, color: '#0f766e', fontSize: 12.5 }}>
                 🏆 毕业职棒选秀与名校去向快报
               </div>
-              {generateProDraftReport(state.roster).map((d, i) => (
+              {generateProDraftReport(state.roster, state.equipmentStars).map((d, i) => (
                 <div
                   key={i}
                   style={{
@@ -1539,7 +1586,7 @@ export const GraduationModal: React.FC<{
               <button className="btn btn-sm btn-light" onClick={onContinueFreePlay}>
                 🏫 继续无尽自由经营
               </button>
-              <button className="btn btn-sm btn-gold" onClick={onNewGamePlus}>
+              <button className="btn btn-sm btn-gold" onClick={() => onNewGamePlus(selectedMgrId)}>
                 ✨ 带着继承开启二周目！
               </button>
             </div>

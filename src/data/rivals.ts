@@ -369,10 +369,10 @@ export const RIVAL_MAP: Record<string, RivalSchoolDef> = Object.fromEntries(
   RIVAL_SCHOOLS.map((r) => [r.id, r])
 );
 
-const SLUGGER_SURNAMES = ['高桥', '中村', '山本', '伊藤', '加藤', '吉田', '山田', '松本', '井上', '木村', '林田', '斋藤'];
-const SLUGGER_GIVEN = ['雷太', '刚志', '大辅', '健司', '烈火', '雄马', '俊介', '豪腕', '拓真', '泰山', '诚治', '龙也'];
-const SPEED_SURNAMES = ['青木', '藤井', '西村', '福田', '太田', '三浦', '冈田', '长谷川', '村上', '近藤', '石井', '原田'];
-const SPEED_GIVEN = ['疾风', '隼人', '快斗', '翔平', '阳太', '悠人', '翼', '瑞树', '骏', '飒太', '光希', '航平'];
+const SLUGGER_SURNAMES = ['陈', '张', '王', '刘', '赵', '周', '吴', '徐', '朱', '秦', '韩', '郭'];
+const SLUGGER_GIVEN = ['振华', '志强', '天宇', '浩天', '建安', '威武', '刚毅', '鸿涛', '宏远', '烈阳', '峻熙', '长风'];
+const SPEED_SURNAMES = ['林', '陆', '苏', '顾', '沈', '叶', '程', '宋', '谢', '许', '唐', '高'];
+const SPEED_GIVEN = ['明轩', '致远', '子昂', '云帆', '逸飞', '清风', '星河', '俊杰', '景行', '凌志', '启明', '思齐'];
 
 const SLUGGER_POSITIONS: Position[] = ['1B', '3B', 'C', 'RF'];
 const SPEED_POSITIONS: Position[] = ['CF', 'SS', '2B', 'LF'];

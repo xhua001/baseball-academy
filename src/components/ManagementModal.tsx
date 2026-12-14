@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { GameState } from '../engine/types';
 import { CLUB_ACTIVITIES, SPONSORS } from '../data/sponsors';
 import {
@@ -20,6 +20,7 @@ import {
   applyCityTourRewards,
   createCityTourSession,
   createNegotiationSession,
+  isSponsorNegotiationBlocked,
   playNegotiationCard,
   stepCityTour,
 } from '../engine/v3MinigamesEngine';
@@ -40,6 +41,7 @@ export const ManagementModal: React.FC<Props> = ({
   const [tab, setTab] = useState<'sponsors' | 'activities'>('sponsors');
   const [negotiation, setNegotiation] = useState<NegotiationSession | null>(null);
   const [cityTour, setCityTour] = useState<CityTourSession | null>(null);
+  const tourClaimingRef = useRef(false);
   const maxSlots = getMaxSponsorSlots(state);
   const signedList = getSignedSponsors(state);
   const spSummary = computeMonthlySponsorSummary(state);
@@ -170,12 +172,14 @@ export const ManagementModal: React.FC<Props> = ({
                       >
                         解除合作（保留等级）
                       </button>
-                    ) : (
+                    ) : (() => {
+                      const blocked = isSponsorNegotiationBlocked(state, def.id);
+                      return (
                       <div style={{ display: 'flex', gap: 6 }}>
                         <button
                           className="btn btn-sm btn-gold"
                           style={{ flex: 1.4 }}
-                          disabled={!unlocked || signedList.length >= maxSlots}
+                          disabled={!unlocked || signedList.length >= maxSlots || blocked}
                           onClick={() => {
                             audioEngine.playSfx('click');
                             setNegotiation(createNegotiationSession(state, def.id));
@@ -183,11 +187,13 @@ export const ManagementModal: React.FC<Props> = ({
                         >
                           {!unlocked
                             ? '未解锁'
-                            : signedList.length >= maxSlots
-                              ? `席位已满 (${signedList.length}/${maxSlots})`
-                              : '🃏 谈判签约'}
+                            : blocked
+                              ? '本月谈判冷却中'
+                              : signedList.length >= maxSlots
+                                ? `席位已满 (${signedList.length}/${maxSlots})`
+                                : '🃏 谈判签约'}
                         </button>
-                        {unlocked && signedList.length < maxSlots && (
+                        {unlocked && signedList.length < maxSlots && !blocked && (
                           <button
                             className="btn btn-sm btn-light"
                             onClick={() => {
@@ -205,7 +211,8 @@ export const ManagementModal: React.FC<Props> = ({
                           </button>
                         )}
                       </div>
-                    )}
+                      );
+                    })()}
                   </div>
                 );
               })}
@@ -239,7 +246,8 @@ export const ManagementModal: React.FC<Props> = ({
                   disabled={remainActs <= 0}
                   onClick={() => {
                     audioEngine.playSfx('click');
-                    setCityTour(createCityTourSession());
+                    tourClaimingRef.current = false;
+                    setCityTour(createCityTourSession(Math.random, state.schoolName));
                   }}
                 >
                   {remainActs <= 0 ? '本月活动次数已用完' : '🗺️ 出发探索（消耗 1 次活动）'}
@@ -495,9 +503,19 @@ export const ManagementModal: React.FC<Props> = ({
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                {cityTour.stepsLeft === 6 && (
+                  <button
+                    className="btn btn-sm btn-light"
+                    onClick={() => setCityTour(null)}
+                  >
+                    取消返回（不消耗次数）
+                  </button>
+                )}
                 <button
                   className="btn btn-sm btn-green"
                   onClick={() => {
+                    if (tourClaimingRef.current) return;
+                    tourClaimingRef.current = true;
                     const summary = applyCityTourRewards(state, cityTour);
                     audioEngine.playSfx('levelup');
                     setCityTour(null);

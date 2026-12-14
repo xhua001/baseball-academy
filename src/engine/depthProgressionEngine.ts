@@ -631,7 +631,7 @@ export function claimBreakthroughReward(
     player.stats.defense = Math.min(cap, player.stats.defense + 2);
     player.stats.control = Math.min(cap, player.stats.control + 2);
     player.stats.breaking = Math.min(cap, player.stats.breaking + 2);
-    learnOrUpgradeTraitStar(player, def.role === 'pitcher' ? 'iron_arm' : 'clutch_hitter');
+    learnOrUpgradeTraitStar(player, def.role === 'pitcher' ? 'iron_arm' : 'clutch_soul');
   } else {
     player.statCapBonus = (player.statCapBonus ?? 0) + 5;
     player.growthPoints = (player.growthPoints || 0) + 6;
@@ -671,8 +671,8 @@ export function createExtractionCampSession(
     { id: 'l_funds_1', kind: 'funds', label: `合宿补给金 ¥${350 * tierScale}`, icon: '💰', rarity: 'common', amount: 350 * tierScale },
   ];
   const midLoots: CampLootItem[] = [
-    { id: 'l_eq_bat', kind: 'equipment', label: '碳纤维强打球棒 (可叠星)', icon: '🏏', rarity: 'rare', refId: 'eq_carbon_bat' },
-    { id: 'l_eq_glove', kind: 'equipment', label: '专业牛皮手套 (可叠星)', icon: '🧤', rarity: 'rare', refId: 'eq_pro_glove' },
+    { id: 'l_eq_bat', kind: 'equipment', label: '巅峰合金重棒 (可叠星)', icon: '🏏', rarity: 'rare', refId: 'titanium_bat' },
+    { id: 'l_eq_glove', kind: 'equipment', label: '职棒级小牛皮手套 (可叠星)', icon: '🧤', rarity: 'rare', refId: 'pro_glove' },
     { id: 'l_skill_1', kind: 'consumable', label: '重炮牛排便当 ×1', icon: '🥩', rarity: 'rare', refId: 'skill_steak_bento', amount: 1 },
     { id: 'l_forge_2', kind: 'forge', label: '精炼皮革油 ×3', icon: '🛢️', rarity: 'rare', amount: 3 },
   ];
@@ -878,6 +878,16 @@ export function finishExtractionCamp(
   session: ExtractionCampSession,
   extractedSafely: boolean
 ): { keptItems: CampLootItem[]; lostCount: number; summary: string } {
+  if (!state.completedCampKeys) state.completedCampKeys = [];
+  if (state.completedCampKeys.includes(session.key)) {
+    return {
+      keptItems: [],
+      lostCount: 0,
+      summary: '本次合宿战利品已结算，无需重复领取。',
+    };
+  }
+  state.completedCampKeys.push(session.key);
+
   const safeCount = session.safePocketSlots;
   let keptItems: CampLootItem[];
   let lostCount = 0;
