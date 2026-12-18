@@ -484,6 +484,8 @@ namespace BaseballAcademyLauncher
                 case ".jpg":
                 case ".jpeg":
                     return "image/jpeg";
+                case ".mp3":
+                    return "audio/mpeg";
                 case ".webp":
                     return "image/webp";
                 case ".gif":

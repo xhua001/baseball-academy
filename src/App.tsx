@@ -36,7 +36,6 @@ import {
 import {
   completeStoryNode,
   getDueMonthlyStoryNode,
-  getRivalForSchool,
   getStoryReplayExtraLines,
   recordRivalMatchResult,
 } from './engine/storyEngine';
@@ -274,20 +273,11 @@ export const App: React.FC = () => {
       dragRef.current.moved = false;
     };
     const onVis = () => {
+      audioEngine.setHidden(document.hidden);
       if (document.hidden && stateRef.current) {
         clearPointerGestures();
         saveGameToSlot('auto', stateRef.current);
         setSaveSlots(listSaveSlots());
-        audioEngine.stopBgm();
-      } else if (!document.hidden && (screen === 'campus' || screen === 'match')) {
-        if (screen === 'match') {
-          const isRivalMatch = Boolean(activeMatch && getRivalForSchool(activeMatch.rival.id));
-          audioEngine.startBgm(isRivalMatch ? 'rival' : 'match');
-        } else if (activeStoryModalRef.current || stateRef.current?.graduated) {
-          audioEngine.startBgm('story');
-        } else {
-          audioEngine.startBgm('campus');
-        }
       }
     };
     document.addEventListener('visibilitychange', onVis);
@@ -296,17 +286,20 @@ export const App: React.FC = () => {
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('blur', clearPointerGestures);
     };
-  }, [screen, activeMatch]);
+  }, []);
 
-  // Switch between sunny campus groove and nostalgic story/graduation ballad
+  // The three interactive views own their live sub-scenes while mounted.
   useEffect(() => {
-    if (screen !== 'campus') return;
-    if (activeStoryModal || state?.graduated) {
-      audioEngine.startBgm('story');
-    } else {
-      audioEngine.startBgm('campus');
+    if (screen === 'match') return;
+    if (screen !== 'campus') return audioEngine.startBgm('title');
+    if (openModal === 'world_cup' || openModal === 'date_hub') return;
+    if (openModal === 'epilogue' || (openModal === 'bracket' && state?.activeBracket?.status === 'champion')) {
+      return audioEngine.startBgm('victory');
     }
-  }, [screen, activeStoryModal, state?.graduated]);
+    if (state?.graduated) return audioEngine.startBgm('graduation');
+    if (activeStoryModal) return audioEngine.startBgm('story', true);
+    audioEngine.startBgm(openModal === 'camp' ? 'camp' : 'campus');
+  }, [screen, openModal, activeStoryModal, state?.graduated, state?.activeBracket?.status]);
 
   // Campus render & real-time loop (respects 30/60fps cap)
   useEffect(() => {
@@ -462,7 +455,6 @@ export const App: React.FC = () => {
     saveGameToSlot('auto', fresh);
     setSaveSlots(listSaveSlots());
     setScreen('campus');
-    audioEngine.startBgm('campus');
 
     const protag = fresh.roster.find((p) => p.isProtagonist);
     if (protag?.isEasterEggSSR) {
@@ -490,7 +482,6 @@ export const App: React.FC = () => {
     resetSessionUiState();
     setState(loaded);
     setScreen('campus');
-    audioEngine.startBgm('campus');
     showToast('存档读取成功！');
   };
 
@@ -1661,7 +1652,6 @@ export const App: React.FC = () => {
             saveGameToSlot('auto', state);
             setSaveSlots(listSaveSlots());
             resetSessionUiState();
-            audioEngine.stopBgm();
             setScreen('title');
           }}
           onClose={() => setOpenModal(null)}
@@ -1812,7 +1802,6 @@ export const App: React.FC = () => {
               mgr ? mgr.heirloomId : null
             );
             setNgPlus(updatedNg);
-            audioEngine.stopBgm();
             resetSessionUiState();
             setState(null);
             setScreen('create');

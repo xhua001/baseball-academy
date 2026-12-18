@@ -1,6 +1,7 @@
 import { GameSettings } from './types';
 
-export type BgmMode = 'campus' | 'match' | 'rival' | 'story';
+export type BgmMode = 'title' | 'campus' | 'camp' | 'match' | 'rival' | 'clutch'
+  | 'date' | 'story' | 'victory' | 'graduation';
 export type SfxKind =
   | 'click'
   | 'build'
@@ -14,215 +15,17 @@ export type SfxKind =
   | 'cheer'
   | 'rival_sting';
 
-// Note frequency table (Hz), 0 = rest
-const N: Record<string, number> = {
-  _: 0,
-  G2: 98.0,
-  A2: 110.0,
-  Bb2: 116.54,
-  B2: 123.47,
-  C3: 130.81,
-  D3: 146.83,
-  Eb3: 155.56,
-  E3: 164.81,
-  F3: 174.61,
-  Fs3: 185.0,
-  G3: 196.0,
-  Ab3: 207.65,
-  A3: 220.0,
-  Bb3: 233.08,
-  B3: 246.94,
-  C4: 261.63,
-  Cs4: 277.18,
-  D4: 293.66,
-  Eb4: 311.13,
-  E4: 329.63,
-  F4: 349.23,
-  Fs4: 369.99,
-  G4: 392.0,
-  Ab4: 415.3,
-  A4: 440.0,
-  Bb4: 466.16,
-  B4: 493.88,
-  C5: 523.25,
-  Cs5: 554.37,
-  D5: 587.33,
-  Eb5: 622.25,
-  E5: 659.25,
-  F5: 698.46,
-  Fs5: 739.99,
-  G5: 783.99,
-  A5: 880.0,
-  Bb5: 932.33,
-  B5: 987.77,
-  C6: 1046.5,
-};
-
-interface TrackPattern {
-  stepMs: number;
-  leadType: OscillatorType;
-  harmonyType: OscillatorType;
-  bassType: OscillatorType;
-  leadGain: number;
-  harmonyGain: number;
-  bassGain: number;
-  drumGain: number;
-  lead: string[];
-  harmony: string[];
-  bass: string[];
-  /** 'K' kick, 'S' snare, 'H' hihat, 'B' kick+hat, '.' rest */
-  drums: string[];
-}
-
-const PATTERNS: Record<BgmMode, TrackPattern> = {
-  // 1. Bright sunny Kairosoft campus groove (C major -> F -> G7 -> Am -> Dm -> G7, 32 steps)
-  campus: {
-    stepMs: 240,
-    leadType: 'triangle',
-    harmonyType: 'sine',
-    bassType: 'triangle',
-    leadGain: 0.058,
-    harmonyGain: 0.024,
-    bassGain: 0.052,
-    drumGain: 0.028,
-    lead: [
-      'E5', '_', 'G5', 'A5', 'G5', 'E5', 'C5', 'D5',
-      'E5', '_', 'D5', 'C5', 'D5', '_', '_', '_',
-      'F5', '_', 'A5', 'G5', 'F5', 'E5', 'D5', 'C5',
-      'D5', 'E5', 'G5', 'E5', 'C5', '_', '_', '_',
-    ],
-    harmony: [
-      'C4', 'G4', 'E4', 'G4', 'C4', 'G4', 'E4', 'G4',
-      'A3', 'E4', 'C4', 'E4', 'G3', 'D4', 'B3', 'D4',
-      'F3', 'C4', 'A3', 'C4', 'C4', 'G4', 'E4', 'G4',
-      'D4', 'A4', 'G3', 'D4', 'C4', 'E4', 'G4', '_',
-    ],
-    bass: [
-      'C3', '_', 'G2', '_', 'C3', '_', 'E3', '_',
-      'A2', '_', 'E3', '_', 'G2', '_', 'B2', '_',
-      'F3', '_', 'C3', '_', 'E3', '_', 'C3', '_',
-      'D3', '_', 'G2', '_', 'C3', '_', 'G2', '_',
-    ],
-    drums: [
-      'K', 'H', 'S', 'H', 'K', 'H', 'S', 'H',
-      'K', 'H', 'S', 'H', 'K', 'K', 'S', 'H',
-      'K', 'H', 'S', 'H', 'K', 'H', 'S', 'H',
-      'K', 'H', 'S', 'H', 'K', 'S', 'K', 'H',
-    ],
-  },
-
-  // 2. Koshien Brass Band March (F major / Bb triumphant high-school cheer march, 32 steps)
-  match: {
-    stepMs: 200,
-    leadType: 'square',
-    harmonyType: 'triangle',
-    bassType: 'triangle',
-    leadGain: 0.04,
-    harmonyGain: 0.032,
-    bassGain: 0.058,
-    drumGain: 0.042,
-    lead: [
-      'F5', 'F5', 'G5', 'A5', 'C6', '_', 'A5', 'G5',
-      'Bb5', '_', 'A5', 'G5', 'A5', '_', 'F5', '_',
-      'G5', 'G5', 'A5', 'Bb5', 'C6', 'Bb5', 'A5', 'G5',
-      'A5', 'C6', 'Bb5', 'G5', 'F5', '_', 'C5', '_',
-    ],
-    harmony: [
-      'A4', '_', 'C5', '_', 'F5', '_', 'C5', '_',
-      'D5', '_', 'F5', '_', 'C5', '_', 'A4', '_',
-      'Bb4', '_', 'D5', '_', 'E5', '_', 'C5', '_',
-      'C5', '_', 'E5', '_', 'A4', '_', 'A4', '_',
-    ],
-    bass: [
-      'F3', '_', 'C3', '_', 'F3', '_', 'A3', '_',
-      'Bb2', '_', 'F3', '_', 'F3', '_', 'C3', '_',
-      'G3', '_', 'D3', '_', 'C3', '_', 'G3', '_',
-      'F3', '_', 'C3', '_', 'F3', 'C3', 'F3', '_',
-    ],
-    drums: [
-      'B', 'H', 'S', 'H', 'B', 'K', 'S', 'H',
-      'B', 'H', 'S', 'H', 'K', 'S', 'S', 'H',
-      'B', 'H', 'S', 'H', 'B', 'K', 'S', 'H',
-      'B', 'S', 'K', 'S', 'B', 'H', 'S', 'S',
-    ],
-  },
-
-  // 3. Lifelong Rival Showdown (D minor high-tension driving anime duel, 32 steps)
-  rival: {
-    stepMs: 185,
-    leadType: 'sawtooth',
-    harmonyType: 'square',
-    bassType: 'sawtooth',
-    leadGain: 0.034,
-    harmonyGain: 0.022,
-    bassGain: 0.04,
-    drumGain: 0.048,
-    lead: [
-      'D5', '_', 'F5', 'E5', 'D5', 'A4', 'C5', 'D5',
-      'F5', '_', 'G5', 'F5', 'E5', '_', 'A4', '_',
-      'Bb5', '_', 'A5', 'G5', 'F5', 'E5', 'D5', 'C5',
-      'D5', 'E5', 'F5', 'G5', 'A5', '_', 'A4', '_',
-    ],
-    harmony: [
-      'F4', 'A4', 'F4', 'A4', 'F4', 'A4', 'E4', 'A4',
-      'A4', 'D5', 'Bb4', 'D5', 'A4', 'Cs5', 'A4', '_',
-      'D5', 'F5', 'C5', 'E5', 'Bb4', 'D5', 'A4', 'C5',
-      'G4', 'Bb4', 'A4', 'Cs5', 'D5', '_', 'Cs5', '_',
-    ],
-    bass: [
-      'D3', 'D3', 'A2', 'D3', 'D3', 'D3', 'C3', 'D3',
-      'Bb2', 'Bb2', 'F3', 'Bb2', 'A2', 'A2', 'E3', 'A2',
-      'Bb2', 'Bb2', 'C3', 'C3', 'D3', 'D3', 'C3', 'C3',
-      'G2', 'G2', 'A2', 'A2', 'D3', 'A2', 'D3', '_',
-    ],
-    drums: [
-      'B', 'H', 'S', 'K', 'B', 'K', 'S', 'H',
-      'B', 'H', 'S', 'K', 'K', 'S', 'S', 'H',
-      'B', 'K', 'S', 'K', 'B', 'K', 'S', 'H',
-      'B', 'S', 'K', 'S', 'B', 'S', 'S', 'K',
-    ],
-  },
-
-  // 4. Youth Story & Sunset Graduation Ballad (G major / E minor nostalgic music-box, 32 steps)
-  story: {
-    stepMs: 310,
-    leadType: 'sine',
-    harmonyType: 'triangle',
-    bassType: 'sine',
-    leadGain: 0.056,
-    harmonyGain: 0.026,
-    bassGain: 0.044,
-    drumGain: 0,
-    lead: [
-      'B4', '_', 'D5', 'G5', 'Fs5', '_', 'D5', '_',
-      'E5', '_', 'D5', 'B4', 'A4', '_', '_', '_',
-      'C5', '_', 'B4', 'A4', 'B4', '_', 'D5', 'G5',
-      'A5', '_', 'Fs5', 'D5', 'G5', '_', '_', '_',
-    ],
-    harmony: [
-      'G4', 'B4', 'D5', 'B4', 'Fs4', 'A4', 'D5', 'A4',
-      'E4', 'G4', 'B4', 'G4', 'D4', 'Fs4', 'A4', 'Fs4',
-      'C4', 'E4', 'G4', 'E4', 'G4', 'B4', 'D5', 'B4',
-      'A4', 'C5', 'D4', 'Fs4', 'G4', 'B4', 'D5', '_',
-    ],
-    bass: [
-      'G2', '_', '_', '_', 'D3', '_', '_', '_',
-      'E3', '_', '_', '_', 'B2', '_', '_', '_',
-      'C3', '_', '_', '_', 'G2', '_', '_', '_',
-      'A2', '_', 'D3', '_', 'G2', '_', '_', '_',
-    ],
-    drums: new Array(32).fill('.'),
-  },
-};
-
 class AudioEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
-  private bgmTimer: number | null = null;
-  private bgmMode: BgmMode | 'none' = 'none';
+  private bgm: { mode: BgmMode; node: AudioBufferSourceNode; gain: GainNode; started: number } | null = null;
+  private outgoing: AudioBufferSourceNode | null = null;
+  private loading: AbortController | null = null;
   private desiredBgmMode: BgmMode | null = null;
+  private offsets = new Map<BgmMode, number>();
+  private dialogue = false;
+  private hidden = typeof document !== 'undefined' && document.hidden;
   private unlockListenersAttached = false;
-  private stepIdx = 0;
   private settings: GameSettings = {
     fpsCap: 60,
     bgmEnabled: true,
@@ -294,16 +97,9 @@ class AudioEngine {
     }
   }
 
-  private clearBgmTimer(): void {
-    if (this.bgmTimer !== null) {
-      clearInterval(this.bgmTimer);
-      this.bgmTimer = null;
-    }
-    this.bgmMode = 'none';
-  }
-
   public getCurrentBgmMode(): BgmMode | 'none' {
-    return this.bgmMode;
+    if (!this.settings.bgmEnabled || this.hidden) return 'none';
+    return this.bgm?.mode ?? (typeof window === 'undefined' ? this.desiredBgmMode : null) ?? 'none';
   }
 
   public getDesiredBgmMode(): BgmMode | null {
@@ -311,12 +107,125 @@ class AudioEngine {
   }
 
   public updateSettings(s: GameSettings): void {
-    const wasBgmEnabled = this.settings.bgmEnabled;
     this.settings = { ...s };
-    if (!s.bgmEnabled) {
-      this.clearBgmTimer();
-    } else if (!wasBgmEnabled && this.desiredBgmMode) {
-      this.startBgm(this.desiredBgmMode);
+    this.syncMusic();
+  }
+
+  public setHidden(hidden: boolean): void {
+    this.hidden = hidden;
+    this.syncMusic();
+  }
+
+  public startBgm(mode: BgmMode, dialogue = false): void {
+    if (mode !== this.desiredBgmMode) this.cancelLoad();
+    if (mode === 'title') this.offsets.clear();
+    this.desiredBgmMode = mode;
+    this.dialogue = dialogue;
+    this.syncMusic();
+  }
+
+  public stopBgm(): void {
+    this.desiredBgmMode = null;
+    this.offsets.clear();
+    this.syncMusic();
+  }
+
+  private cancelLoad(): void {
+    this.loading?.abort();
+    this.loading = null;
+  }
+
+  private volume(): number {
+    return Math.min(1, Math.max(0, this.settings.bgmVolume)) * (this.dialogue ? 0.42 : 1);
+  }
+
+  private hold(level: AudioParam, now: number): void {
+    if (typeof level.cancelAndHoldAtTime === 'function') {
+      level.cancelAndHoldAtTime(now);
+    } else {
+      const current = level.value;
+      level.cancelScheduledValues(now);
+      level.setValueAtTime(current, now);
+    }
+  }
+
+  private retire(fade: number): void {
+    // Bound memory even if the player opens several panels during a crossfade.
+    this.outgoing?.stop();
+    this.outgoing = null;
+    const current = this.bgm;
+    if (!current || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const { mode, node, gain, started } = current;
+    if (this.desiredBgmMode === mode || (this.desiredBgmMode && this.desiredBgmMode !== 'title' && mode === 'campus')) {
+      this.offsets.set(mode, now - started);
+    } else {
+      this.offsets.delete(mode);
+    }
+    this.bgm = null;
+    this.hold(gain.gain, now);
+    gain.gain.linearRampToValueAtTime(0, now + fade);
+    this.outgoing = node;
+    node.stop(now + fade);
+  }
+
+  private syncMusic(): void {
+    const mode = this.desiredBgmMode;
+    if (!mode || !this.settings.bgmEnabled || this.hidden || this.settings.bgmVolume <= 0) {
+      this.cancelLoad();
+      this.retire(0);
+      return;
+    }
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    // Duck the previous cue immediately, including time spent decoding the new cue.
+    if (this.bgm) {
+      const level = this.bgm.gain.gain;
+      const now = ctx.currentTime;
+      this.hold(level, now);
+      level.setTargetAtTime(this.volume(), now, 0.075);
+      if (this.bgm.mode === mode) return;
+    }
+    if (this.loading) return;
+    this.loading = new AbortController();
+    void this.loadMusic(ctx, mode, this.loading);
+  }
+
+  private async loadMusic(ctx: AudioContext, mode: BgmMode, request: AbortController): Promise<void> {
+    try {
+      const response = await fetch(`./assets/music/${mode}.mp3`, { signal: request.signal });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.arrayBuffer();
+      if (request.signal.aborted) return;
+      const buffer = await ctx.decodeAudioData(data);
+      // decodeAudioData cannot itself be aborted. An older decode must never win.
+      if (request.signal.aborted) return;
+      const node = ctx.createBufferSource();
+      node.buffer = buffer;
+      node.loop = true;
+      const gain = ctx.createGain();
+      node.connect(gain);
+      gain.connect(ctx.destination);
+      const now = ctx.currentTime;
+      const offset = (this.offsets.get(mode) ?? 0) % buffer.duration;
+      const fade = this.bgm ? 0.85 : 0.32;
+      this.retire(fade);
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(this.volume(), now + fade);
+      node.onended = () => {
+        node.disconnect();
+        gain.disconnect();
+        if (this.outgoing === node) this.outgoing = null;
+      };
+      node.start(now, offset);
+      this.bgm = { mode, node, gain, started: now - offset };
+    } catch (error) {
+      if (!request.signal.aborted) {
+        // Keep playing the existing cue. Another request can retry without a reload.
+        console.warn('配乐未能加载', mode, error);
+      }
+    } finally {
+      if (this.loading === request) this.loading = null;
     }
   }
 
@@ -404,91 +313,8 @@ class AudioEngine {
     src.stop(now + duration + 0.02);
   }
 
-  private playDrumHit(code: string, vol: number): void {
-    if (vol <= 0 || code === '.') return;
-    if (code === 'K' || code === 'B') {
-      // Punchy kick drum (pitch drop sine)
-      this.playTone(135, 0.09, 'sine', vol * 1.45, 0, 42);
-    }
-    if (code === 'S') {
-      // Crisp march snare (bandpass noise + body thump)
-      this.playNoise(0.085, vol * 0.95, 1900, 'highpass');
-      this.playTone(190, 0.055, 'triangle', vol * 0.7, 0, 95);
-    }
-    if (code === 'H' || code === 'B') {
-      // Light hi-hat tick
-      this.playNoise(0.035, vol * 0.42, 6500, 'highpass');
-    }
-  }
-
-  public startBgm(mode: BgmMode): void {
-    this.desiredBgmMode = mode;
-    if (!this.settings.bgmEnabled) return;
-    if (this.bgmMode === mode && this.bgmTimer !== null) return;
-    this.clearBgmTimer();
-    this.bgmMode = mode;
-    this.stepIdx = 0;
-
-    const pattern = PATTERNS[mode];
-    const stepSec = pattern.stepMs / 1000;
-
-    const tick = () => {
-      if (!this.settings.bgmEnabled) return;
-      const vol = this.settings.bgmVolume;
-      if (vol <= 0.001) {
-        this.stepIdx += 1;
-        return;
-      }
-      const idx = this.stepIdx % pattern.lead.length;
-
-      const leadFreq = N[pattern.lead[idx]] ?? 0;
-      const harmFreq = N[pattern.harmony[idx]] ?? 0;
-      const bassFreq = N[pattern.bass[idx]] ?? 0;
-      const drumCode = pattern.drums[idx] ?? '.';
-
-      if (leadFreq > 0) {
-        this.playTone(
-          leadFreq,
-          stepSec * 0.92,
-          pattern.leadType,
-          pattern.leadGain * vol
-        );
-      }
-      if (harmFreq > 0) {
-        this.playTone(
-          harmFreq,
-          stepSec * 0.82,
-          pattern.harmonyType,
-          pattern.harmonyGain * vol
-        );
-      }
-      if (bassFreq > 0) {
-        this.playTone(
-          bassFreq,
-          stepSec * 0.95,
-          pattern.bassType,
-          pattern.bassGain * vol
-        );
-      }
-      if (pattern.drumGain > 0 && drumCode !== '.') {
-        this.playDrumHit(drumCode, pattern.drumGain * vol);
-      }
-
-      this.stepIdx += 1;
-    };
-
-    if (typeof window !== 'undefined') {
-      this.bgmTimer = window.setInterval(tick, pattern.stepMs);
-    }
-  }
-
-  public stopBgm(): void {
-    this.clearBgmTimer();
-    this.desiredBgmMode = null;
-  }
-
   public playSfx(kind: SfxKind): void {
-    if (!this.settings.sfxEnabled) return;
+    if (this.hidden || !this.settings.sfxEnabled) return;
     const v = 0.16 * this.settings.sfxVolume;
     if (kind === 'click') {
       this.playTone(660, 0.055, 'sine', v * 0.65);

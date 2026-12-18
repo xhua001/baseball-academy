@@ -1,4 +1,5 @@
-import { useState, type CSSProperties } from 'react';
+import { audioEngine } from '../engine/audioEngine';
+import { useEffect, useState, type CSSProperties } from 'react';
 import type { DateLocationId, GameSettings, GameState, HeroineId } from '../engine/types';
 import { CHAPTERS, GIFTS, HEROINES, HEROINE_IDS, LOCATIONS } from '../data/heroinesV4';
 import {
@@ -39,7 +40,7 @@ export function DateHubModal({ state, settings, onSettings, onChange, onClose }:
     HEROINE_IDS.find(h => triggerHeroineChapter(state, h)) ?? 'xiaoxia');
   const [gifts, setGifts] = useState(false);
   const [notice, setNotice] = useState('');
-  const [scene, setScene] = useState<{ story: PersonalScene; resolve: (choice: number) => GameState }>();
+  const [scene, setScene] = useState<{ story: PersonalScene; confession?: boolean; resolve: (choice: number) => GameState }>();
   const profile = HEROINES[id];
   const route = state.romance[id];
   const perk = getHeroineActivePerks(state, id);
@@ -48,6 +49,10 @@ export function DateHubModal({ state, settings, onSettings, onChange, onClose }:
   const spot = LOCATIONS[preferredScene[id]];
   const special = route.outfit === 'special';
   const ending = evaluateGraduationEndings(state).endings[id];
+
+  useEffect(() => {
+    audioEngine.startBgm(scene?.confession ? 'story' : 'date', !!scene);
+  }, [scene]);
 
   function finish(next: GameState, label: string) {
     if (next === state) return;
@@ -88,6 +93,7 @@ export function DateHubModal({ state, settings, onSettings, onChange, onClose }:
         lines: [...chapter.lines, ...(epilogue ?? [])], choices: chapter.choices,
         cg, cgStart: number === 3 ? chapter.lines.length - 1 : chapter.lines.length,
       },
+      confession: number === 5 && ending === 'true_love',
       resolve: index => applyChapterChoice(state, id, number, index),
     });
   }

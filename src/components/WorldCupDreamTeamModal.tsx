@@ -35,6 +35,10 @@ export const WorldCupDreamTeamModal: React.FC<Props> = ({
     state.u18WorldCupWon ? 'champion' : 'draft'
   );
   const [roundIdx, setRoundIdx] = useState(0);
+  React.useEffect(() => {
+    audioEngine.startBgm(phase === 'champion' ? 'victory' :
+      phase === 'tournament' && roundIdx === 2 ? 'clutch' : 'match');
+  }, [phase, roundIdx]);
   const [roundLogs, setRoundLogs] = useState<
     { round: string; opp: string; score: string; won: boolean; highlight: string }[]
   >([]);

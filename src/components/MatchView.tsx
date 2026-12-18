@@ -7,6 +7,7 @@ import {
   TACTIC_META,
 } from '../engine/matchEngine';
 import { renderMatchDiamond } from '../renderer/matchCanvas';
+import { matchMusic } from '../engine/matchMusic';
 import { audioEngine } from '../engine/audioEngine';
 import { HomeRunOverlay } from './HomeRunOverlay';
 import { FastballOverlay } from './FastballOverlay';
@@ -116,15 +117,12 @@ export const MatchView: React.FC<Props> = ({
     }
   }, [match.finished, match.playerWon]);
 
-  // Start match or lifelong-rival duel BGM (App.tsx owns campus/story BGM transitions on return)
   useEffect(() => {
-    if (rivalChar) {
-      audioEngine.playSfx('rival_sting');
-      audioEngine.startBgm('rival');
-    } else {
-      audioEngine.startBgm('match');
-    }
+    if (rivalChar) audioEngine.playSfx('rival_sting');
   }, [rivalChar]);
+
+  const music = matchMusic(match, !!rivalChar, gameState.activeBracket?.currentRound);
+  useEffect(() => { audioEngine.startBgm(music); }, [music]);
 
   // Canvas render loop
   useEffect(() => {
