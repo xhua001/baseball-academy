@@ -202,7 +202,7 @@ export function forgeUpgradeEquipment(
   if (cur >= MAX_STAR) return { ok: false, error: '该装备已强化至 ★5 满星' };
 
   const matCost = cur; // ★1->2: 1 mat, ★2->3: 2 mats, ...
-  const fundsCost = 200 * cur;
+  const fundsCost = equipmentUpgradeCost(state, cur);
   if ((state.forgeMaterials ?? 0) < matCost) {
     return { ok: false, error: `锻造素材不足（需 ${matCost} 个，练习赛/合宿掉落）` };
   }
@@ -655,10 +655,18 @@ export function getCampKey(year: 1 | 2 | 3, season: 'winter' | 'summer'): string
   return `Y${year}_${season}`;
 }
 
+import { getHeroineActivePerks } from './romanceEngine';
+
+export function equipmentUpgradeCost(state: GameState, stars: number) {
+  return (getHeroineActivePerks(state, 'shuyao').maxed ? 160 : 200) * stars;
+}
+
 export function createExtractionCampSession(
   year: 1 | 2 | 3,
-  season: 'winter' | 'summer'
+  season: 'winter' | 'summer',
+  state?: GameState
 ): ExtractionCampSession {
+  const ap = state && getHeroineActivePerks(state, 'xiaoxia').maxed ? 13 : 12;
   const width = 6;
   const height = 5;
   const cells: CampGridCell[] = [];
@@ -759,15 +767,15 @@ export function createExtractionCampSession(
     height,
     playerX: 0,
     playerY: 2,
-    ap: 12,
-    maxAp: 12,
+    ap,
+    maxAp: ap,
     safePocketSlots: 2,
     bag: [],
     cells,
     pendingBossCell: null,
     status: 'exploring',
     logs: [
-      '🚌 抵达合宿基地！初始 12 点体力，前 2 格为保险箱，随时抵达撤离大巴可 100% 带回战利品！',
+      `🚌 抵达合宿基地！初始 ${ap} 点体力，前 2 格为保险箱，随时抵达撤离大巴可 100% 带回战利品！`,
     ],
   };
 }
@@ -927,7 +935,7 @@ export function finishExtractionCamp(
       learnOrUpgradeTraitStar(protag, item.refId);
     } else if (item.kind === 'exp' && item.amount) {
       for (const p of state.roster) {
-        grantPlayerExp(p, item.amount);
+        grantPlayerExp(p, Math.round(item.amount * getHeroineActivePerks(state, 'lu_zhaoning').multiplier));
       }
     }
   }

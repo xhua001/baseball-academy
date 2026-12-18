@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { GameState } from '../engine/types';
 import { getTeamRating } from '../engine/protagonist';
+import { recordNewspaperIssue } from '../engine/v4GameplayEngine';
 import {
   RIVAL_CHARACTERS,
   U18_WORLD_OPPONENTS,
@@ -76,6 +77,8 @@ export const WorldCupDreamTeamModal: React.FC<Props> = ({
       if (roundIdx >= roundOpponents.length - 1) {
         if (!state.u18WorldCupWon) {
           state.u18WorldCupWon = true;
+          state.v4Gameplay = recordNewspaperIssue(state, 'championship', '中国梦之队夺得 U18 世界冠军',
+            `${state.schoolName}领衔出征，决赛 ${entry.score}。`).v4Gameplay;
           state.funds += 6000;
           state.reputation += 120;
           state.championshipsCount = (state.championshipsCount ?? 0) + 1;

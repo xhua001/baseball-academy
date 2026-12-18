@@ -1,6 +1,8 @@
 import { GameState, ManagerState } from './types';
 import { MANAGERS, MANAGER_GIFTS, MANAGER_MAP } from '../data/managers';
 
+import { getHeroineActivePerks, heroineForManager } from './romanceEngine';
+
 export function affectionToLevel(affection: number): 1 | 2 | 3 | 4 | 5 {
   if (affection >= 90) return 5;
   if (affection >= 65) return 4;
@@ -41,6 +43,10 @@ export function addManagerAffection(
   ms.affection = Math.min(100, Math.max(0, ms.affection + amount));
   const newLevel = affectionToLevel(ms.affection);
   ms.level = newLevel;
+  const id = heroineForManager(managerId);
+  if (id && state.romance[id].bondLevel < newLevel) {
+    state.romance[id].bondLevel = newLevel;
+  }
 
   if (newLevel > oldLevel && newLevel >= 2 && !ms.seenStoryLevels.includes(newLevel)) {
     return { leveledUpTo: newLevel as 2 | 3 | 4 | 5 };
@@ -93,7 +99,7 @@ export function getManagerPassiveBonuses(state: GameState): {
   const active = state.managers[state.activeManagerId];
 
   return {
-    fatigueRecoveryMult: xx && xx.level >= 2 ? 1.2 : 1.0,
+    fatigueRecoveryMult: Math.max(xx && xx.level >= 2 ? 1.2 : 1, getHeroineActivePerks(state, 'xiaoxia').multiplier),
     trainingPointsMult: xx && xx.level >= 2 ? 1.1 : 1.0,
     sportsMeetBonusMult: xx && xx.level >= 3 ? 1.25 : 1.0,
     studyGrowthMult: zq && zq.level >= 2 ? 1.3 : 1.0,

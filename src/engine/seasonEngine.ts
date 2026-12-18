@@ -57,6 +57,9 @@ import { MANAGER_MAP } from '../data/managers';
 
 export const MAX_ROSTER_SIZE = 24;
 
+import { initialFreeDateState, migrateRomanceFromManagers, refreshMonthlyFreeDateActions } from './romanceEngine';
+import { createInitialV4GameplayState, isAllStarWeekendReady, recordNewspaperIssue, updateNationalRankings } from './v4GameplayEngine';
+
 export function getWeatherForMonth(month: number): WeatherType {
   if (month === 4) return 'sakura';
   if (month === 6 || month === 9) return Math.random() < 0.55 ? 'rainy' : 'sunny';
@@ -96,8 +99,10 @@ export function createNewGameState(
 
   const resolvedSchoolName = schoolName.trim() || DEFAULT_SCHOOL_NAME;
 
+  const managers = createInitialManagers();
   const state: GameState = {
-    version: 1,
+    version: 4,
+    v4Gameplay: createInitialV4GameplayState(resolvedSchoolName),
     schoolName: resolvedSchoolName,
     year: 1,
     month: 9, // Academic year starts in September (高一 9月入学)
@@ -127,7 +132,9 @@ export function createNewGameState(
     roster,
     trainingPreset: 'balanced',
     activeManagerId: 'xiaoxia',
-    managers: createInitialManagers(),
+    managers,
+    romance: migrateRomanceFromManagers(managers),
+    freeDateState: initialFreeDateState(1, 9),
     inventoryEquipment: starterEquipment,
     inventoryConsumables: {},
     trophies: [],
@@ -325,6 +332,7 @@ export function advanceOneMonth(state: GameState): {
     state.month += 1;
   }
 
+  state.freeDateState = refreshMonthlyFreeDateActions(state).freeDateState;
   state.weather = getWeatherForMonth(state.month);
 
   // 4. Scheduled Annual Events!
@@ -420,6 +428,12 @@ export function advanceOneMonth(state: GameState): {
     });
   }
 
+  state.v4Gameplay = updateNationalRankings(state).v4Gameplay;
+  if (isAllStarWeekendReady(state)) {
+    const invite = '全明星周末开幕！本月点击「全明星」选派一名球员挑战五球本垒打大赛。';
+    state.newsTicker.unshift(invite);
+    events.find(event => event.type === 'exam')?.body.push(invite);
+  }
   return { events, reachedGraduation: false };
 }
 
@@ -959,6 +973,8 @@ export function advanceKoshienBracket(
     state.matchThisMonthDone = true;
     state.championshipsCount += 1;
     const finalOpp = playerNode?.awayName || '全国强敌';
+    state.v4Gameplay = recordNewspaperIssue(state, 'championship', `${state.schoolName}问鼎${bracket.title}`,
+      `32 强一路突围，决赛 ${playerScore}∶${rivalScore} 击败${finalOpp}。`).v4Gameplay;
     state.trophies.push({
       year: state.year,
       tournament: TOURNAMENT_TITLE_MAP[bracket.tournament],

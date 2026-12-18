@@ -1,4 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { MatchCutinEvent } from '../engine/animationV4';
+import { MatchCutinOverlay } from './MatchCutinOverlay';
 import { GameState, MatchState, MatchTactic } from '../engine/types';
 import {
   stepMatchPlateAppearance,
@@ -14,6 +16,7 @@ import { getRivalForSchool } from '../engine/storyEngine';
 interface Props {
   gameState: GameState;
   initialMatch: MatchState;
+  reducedMotion?: boolean;
   onFinishMatch: (finalMatch: MatchState) => void;
 }
 
@@ -37,6 +40,7 @@ interface FastballAnimPayload {
 export const MatchView: React.FC<Props> = ({
   gameState,
   initialMatch,
+  reducedMotion = false,
   onFinishMatch,
 }) => {
   const [match, setMatch] = useState<MatchState>(() => ({ ...initialMatch }));
@@ -44,17 +48,37 @@ export const MatchView: React.FC<Props> = ({
   const [hrOverlay, setHrOverlay] = useState<HrAnimPayload | null>(null);
   const [fastballOverlay, setFastballOverlay] = useState<FastballAnimPayload | null>(null);
   const rivalChar = getRivalForSchool(initialMatch.rival.id);
-  const [showRivalFaceOff, setShowRivalFaceOff] = useState<boolean>(Boolean(rivalChar));
+  const [showRivalFaceOff, setShowRivalFaceOff] = useState(!reducedMotion && !!rivalChar);
+  const [cutin, setCutin] = useState<MatchCutinEvent | null>(null);
+  const dismissCutin = useCallback(() => setCutin(null), []);
+  const cutinKey = useRef(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const matchRef = useRef<MatchState>(match);
-  const lastAnimTsRef = useRef<number>(0);
   matchRef.current = match;
 
-  const triggerHrIfNeeded = (next: MatchState) => {
+  const presentPlay = (next: MatchState) => {
     const anim = next.lastPlayAnim;
-    if (anim.timestamp === lastAnimTsRef.current) return;
+    // Prompts and intentional walks can retain the previous play's animation.
+    const newPlay = anim !== matchRef.current.lastPlayAnim && !next.pausedForClutch;
+    if (newPlay) {
+      if (anim.type === 'hr') audioEngine.playSfx('hr');
+      else if (anim.type === 'hit') audioEngine.playSfx('bat');
+      else if (anim.type === 'out') audioEngine.playSfx('mitt');
+    }
+    if (reducedMotion) return;
+    // Keep the signature v3 portrait sequences, with one presentation per play.
+    const soloStar = newPlay && anim.type === 'hr' && anim.runsScored === 1 && anim.isPlayerHit
+      && gameState.roster.some(p => p.id === anim.batterId && (p.isProtagonist || p.isEasterEggSSR));
+    if (next.lastCutin && !soloStar && !(newPlay && anim.isSonicAce)) {
+      cutinKey.current++;
+      setCutin(next.lastCutin);
+      if (next.lastCutin.kind === 'magic_pitch') audioEngine.playSfx('fastball');
+      return;
+    }
+    if (next.pausedForClutch || matchRef.current.pausedForClutch) dismissCutin();
+    if (!newPlay) return;
     if (anim.type === 'hr') {
-      lastAnimTsRef.current = anim.timestamp;
+      dismissCutin();
       setFastballOverlay(null);
       setHrOverlay({
         key: anim.timestamp,
@@ -65,7 +89,7 @@ export const MatchView: React.FC<Props> = ({
         isGrandSlam: anim.isGrandSlam,
       });
     } else if (anim.isPowerFastball && (anim.pitchVelocity ?? 0) >= 150) {
-      lastAnimTsRef.current = anim.timestamp;
+      dismissCutin();
       setHrOverlay(null);
       audioEngine.playSfx('fastball');
       setFastballOverlay({
@@ -141,24 +165,18 @@ export const MatchView: React.FC<Props> = ({
     }
     const delay = match.speed === 4 ? 220 : match.speed === 2 ? 480 : 900;
     const timer = window.setTimeout(() => {
-      const next = stepMatchPlateAppearance({ ...matchRef.current }, gameState);
-      if (next.lastPlayAnim.type === 'hr') audioEngine.playSfx('hr');
-      else if (next.lastPlayAnim.type === 'hit') audioEngine.playSfx('bat');
-      else if (next.lastPlayAnim.type === 'out') audioEngine.playSfx('mitt');
+      const next = stepMatchPlateAppearance({ ...matchRef.current }, gameState, null, false, reducedMotion);
+      presentPlay(next);
       setMatch({ ...next });
-      triggerHrIfNeeded(next);
     }, delay);
     return () => clearTimeout(timer);
-  }, [match, gameState, hrOverlay, fastballOverlay, showRivalFaceOff]);
+  }, [match, gameState, hrOverlay, fastballOverlay, showRivalFaceOff, reducedMotion]);
 
   const handleChooseTactic = (tactic: MatchTactic) => {
     audioEngine.playSfx('click');
-    const next = stepMatchPlateAppearance({ ...matchRef.current }, gameState, tactic, true);
-    if (next.lastPlayAnim.type === 'hr') audioEngine.playSfx('hr');
-    else if (next.lastPlayAnim.type === 'hit') audioEngine.playSfx('bat');
-    else if (next.lastPlayAnim.type === 'out') audioEngine.playSfx('mitt');
+    const next = stepMatchPlateAppearance({ ...matchRef.current }, gameState, tactic, true, reducedMotion);
+    presentPlay(next);
     setMatch({ ...next });
-    triggerHrIfNeeded(next);
   };
 
   const handleSkipToClutchOrEnd = () => {
@@ -166,11 +184,12 @@ export const MatchView: React.FC<Props> = ({
     let cur = { ...matchRef.current };
     let safety = 0;
     while (!cur.finished && !cur.pausedForClutch && safety < 140) {
-      cur = stepMatchPlateAppearance(cur, gameState, null, false);
+      cur = stepMatchPlateAppearance(cur, gameState, null, false, reducedMotion);
       safety++;
     }
+    dismissCutin();
+    if (cur.lastCutin || cur.finished) presentPlay(cur);
     setMatch({ ...cur });
-    triggerHrIfNeeded(cur);
   };
 
   const clutch = match.pausedForClutch;
@@ -309,6 +328,17 @@ export const MatchView: React.FC<Props> = ({
             aria-label="比赛球场，显示投打双方、守备位置和垒上跑者"
             style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' }}
           />
+          {match.duelDisplay && !cutin && !hrOverlay && !fastballOverlay && (
+            <div key={match.duelDisplay.sequence} className={`duel-flash${reducedMotion ? '' : ' animate'}`}>
+              {match.duelDisplay.player}
+              {!!match.duelDisplay.turns && <b>⚡ 极意 +20% · 第 {4 - match.duelDisplay.turns}/3 回合</b>}
+              {match.duelDisplay.move && <strong>「{match.duelDisplay.move}」</strong>}
+              {match.duelDisplay.combo && <strong>合体技 · {match.duelDisplay.combo}</strong>}
+            </div>
+          )}
+          {cutin && !reducedMotion && (
+            <MatchCutinOverlay key={cutinKey.current} event={cutin} pitcher={activePitcher} onDone={dismissCutin} />
+          )}
           {hrOverlay && !hrOverlay.isPlayerHit && !fastballOverlay && (
             <HomeRunOverlay
               key={hrOverlay.key}

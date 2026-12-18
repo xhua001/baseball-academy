@@ -11,7 +11,11 @@ import {
   isFacilityWalkable,
   tileKey,
 } from '../engine/campusPathfinding';
-import { drawCampusGround, drawFacilityArt, drawSeasonalWeather } from './campusArt';
+import {
+  drawBallpark, drawCampusGround, drawCampusLighting, drawFacilityArt, drawSeasonalWeather,
+  lightBallpark, lightClassroom, type CampusScene,
+} from './campusArt';
+import { getCampusFestivalMode, getCampusTimeOfDay, getStadiumVisualTier } from '../engine/animationV4';
 
 export interface CampusCamera {
   offsetX: number;
@@ -213,6 +217,7 @@ function drawCampusFacility(
   selected: boolean,
   combo: boolean,
   alpha: number,
+  scene: CampusScene,
   labels?: LabelCollect
 ) {
   const def = FACILITY_MAP[fac.defId];
@@ -234,7 +239,16 @@ function drawCampusFacility(
       selected ? '#336b78' : '#a4773d'
     );
   }
-  const top = drawFacilityArt(ctx, fac.defId, sx, sy, z);
+  const night = scene.timeOfDay === 'night';
+  let top: number;
+  if (fac.defId === 'infield_ground' || fac.defId === 'pro_stadium') {
+    const wide = fac.defId === 'pro_stadium';
+    const tier = wide || scene.tier === 3 ? 3 : 2;
+    drawBallpark(ctx, sx, sy, z, tier, wide);
+    top = sy - (tier === 3 || night ? 28 : 2) * z;
+  } else {
+    top = drawFacilityArt(ctx, fac.defId, sx, sy, z);
+  }
   if (selected) {
     const frontX = sx + (def.width - def.height) * 32 * z;
     const frontY = sy + (def.width + def.height) * 16 * z;
@@ -425,6 +439,8 @@ function sortIsometricNodes(nodes: SortNode[]): SortNode[] {
   return result;
 }
 
+const practiceLots = [[9,5], [10,8], [6,5], [12,3], [3,9]] as const;
+
 export function renderIsometricCampus(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -432,12 +448,25 @@ export function renderIsometricCampus(
   state: GameState,
   cam: CampusCamera,
   inter: CampusInteractionState,
-  timeSec: number
+  timeSec: number,
+  reducedMotion = false
 ): void {
   clampCampusCamera(cam, width, height, state.gridWidth, state.gridHeight);
   ctx.imageSmoothingEnabled = false;
 
   const origin = gridToScreen(0, 0, cam, width, height);
+  const grid = Boolean(inter.blueprintMode || inter.buildDefId || inter.relocatingUid);
+  const weeks = Math.min(3.999, Math.max(0, state.dayProgress / 25));
+  const scene: CampusScene = {
+    timeOfDay: getCampusTimeOfDay(1 + Math.floor(weeks), state.month, weeks % 1),
+    festival: getCampusFestivalMode(state.month),
+    tier: getStadiumVisualTier(state.facilities, state.reputation),
+    reducedMotion,
+  };
+  if (scene.tier === 1 && !grid) {
+    scene.practiceLot = practiceLots.find(([gx, gy]) =>
+      canPlaceFacility(state.facilities, state.gridWidth, state.gridHeight, 'infield_ground', gx, gy));
+  }
   drawCampusGround(
     ctx,
     width,
@@ -448,7 +477,8 @@ export function renderIsometricCampus(
     origin.sy,
     cam.zoom,
     state.weather,
-    Boolean(inter.blueprintMode || inter.buildDefId || inter.relocatingUid)
+    grid,
+    scene
   );
 
   const comboUids = new Set<string>();
@@ -486,6 +516,7 @@ export function renderIsometricCampus(
           inter.selectedFacilityUid === fac.uid,
           comboUids.has(fac.uid),
           1,
+          scene,
           labels
         ),
     });
@@ -508,6 +539,22 @@ export function renderIsometricCampus(
 
   const ordered = sortIsometricNodes(nodes);
   ordered.forEach((item) => item.draw());
+  drawCampusLighting(ctx, width, height, scene.timeOfDay);
+  if (scene.timeOfDay === 'night') {
+    if (scene.practiceLot) {
+      const { sx, sy } = gridToScreen(...scene.practiceLot, cam, width, height);
+      lightBallpark(ctx, sx, sy, cam.zoom, 1);
+    }
+    for (const fac of state.facilities) {
+      if (fac.uid === inter.relocatingUid) continue;
+      const { sx, sy } = gridToScreen(fac.gx, fac.gy, cam, width, height);
+      if (fac.defId === 'classroom') lightClassroom(ctx, sx, sy, cam.zoom);
+      if (fac.defId === 'infield_ground' || fac.defId === 'pro_stadium') {
+        lightBallpark(ctx, sx, sy, cam.zoom, scene.tier, fac.defId === 'pro_stadium');
+      }
+    }
+  }
+  drawSeasonalWeather(ctx, width, height, state.weather, timeSec, scene);
 
   // Placement / Relocation Ghost Preview + Golden Combo Preview Links (P2)
   const ghostDefId =
@@ -559,7 +606,8 @@ export function renderIsometricCampus(
         height,
         false,
         false,
-        0.75
+        0.75,
+        scene
       );
 
       // P2: Animated golden dashed combo lines!
@@ -580,7 +628,7 @@ export function renderIsometricCampus(
             const pB = gridToScreen(link.toX, link.toY, cam, width, height);
             ctx.beginPath();
             ctx.setLineDash([7 * z, 5 * z]);
-            ctx.lineDashOffset = -timeSec * 28;
+            ctx.lineDashOffset = reducedMotion ? 0 : -timeSec * 28;
             ctx.moveTo(pA.sx, pA.sy - 12 * z);
             ctx.lineTo(pB.sx, pB.sy - 12 * z);
             ctx.strokeStyle = '#f59e0b';
@@ -664,7 +712,6 @@ export function renderIsometricCampus(
   }
   ctx.restore();
 
-  drawSeasonalWeather(ctx, width, height, state.weather, timeSec);
 }
 
 export function stepCampusChibiMovement(state: GameState, dtSec: number): void {

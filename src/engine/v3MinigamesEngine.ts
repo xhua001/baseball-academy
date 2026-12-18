@@ -33,13 +33,15 @@ export interface NegotiationSession {
   logs: string[];
 }
 
+import { getHeroineActivePerks } from './romanceEngine';
+
 export function createNegotiationSession(state: GameState, sponsorId: string): NegotiationSession {
   const def = SPONSORS.find((s) => s.id === sponsorId);
   return {
     sponsorId,
     sponsorName: def?.name ?? '赞助企业',
     baseMonthlyFunds: def?.baseMonthlyFunds ?? 400,
-    satisfaction: 25 + Math.min(15, Math.floor(state.reputation / 20)),
+    satisfaction: Math.round(25 * getHeroineActivePerks(state, 'shuyao').multiplier) + Math.min(15, Math.floor(state.reputation / 20)),
     patience: 4,
     bonusMultiplier: 1.0,
     managerSmileUsed: false,
@@ -294,7 +296,8 @@ export function applyCityTourRewards(state: GameState, session: CityTourSession)
     return '⚠️ 本月活动次数已用完，无法再次领取巡回奖励。';
   }
   state.funds += session.totalFunds;
-  state.reputation += session.totalRep;
+  const rep = Math.ceil(session.totalRep * getHeroineActivePerks(state, 'wen_zhixia').multiplier);
+  state.reputation += rep;
   state.forgeMaterials = (state.forgeMaterials ?? 0) + session.totalMaterials;
   if (session.totalPoints > 0) {
     const each = Math.max(1, Math.round(session.totalPoints / 4));
@@ -307,7 +310,7 @@ export function applyCityTourRewards(state: GameState, session: CityTourSession)
     p.morale = Math.min(100, p.morale + 10);
   }
   state.activitiesUsedThisMonth = (state.activitiesUsedThisMonth ?? 0) + 1;
-  return `🚌 申城巡回收获：资金 +¥${session.totalFunds}、声望 +${session.totalRep}、总训练点 +${session.totalPoints}（四维均分）、锻造砥石 +${session.totalMaterials}！`;
+  return `🚌 申城巡回收获：资金 +¥${session.totalFunds}、声望 +${rep}、总训练点 +${session.totalPoints}（四维均分）、锻造砥石 +${session.totalMaterials}！`;
 }
 
 // ============================================================================
@@ -457,7 +460,7 @@ export function simulateU18Round(
 // ============================================================================
 
 export interface MemorialCgDef {
-  id: 'cg_xiaoxia' | 'cg_zhiqiu' | 'cg_yuzhi' | 'cg_u18_champions';
+  id: 'cg_xiaoxia' | 'cg_zhiqiu' | 'cg_yuzhi' | 'cg_u18_champions' | `v4_${string}`;
   title: string;
   subtitle: string;
   imageUrl: string;

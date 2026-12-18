@@ -46,7 +46,15 @@ import {
   relocateFacility,
   upgradeFacility,
 } from './engine/campusEngine';
-import { giveGiftToManager } from './engine/managerEngine';
+import { addManagerAffection, giveGiftToManager } from './engine/managerEngine';
+import { DateHubModal } from './components/DateHubModal';
+import { AllStarModal } from './components/AllStarModal';
+import { NewspaperArchiveModal } from './components/NewspaperArchiveModal';
+import { isAllStarWeekendReady, updateNationalRankings } from './engine/v4GameplayEngine';
+import { HEROINE_IDS, HEROINES } from './data/heroinesV4';
+import { earnedMemorials } from './data/romanceGallery';
+import { chosenHeroine, legacyManager, triggerHeroineChapter } from './engine/romanceEngine';
+import { getUnlockedCgIds, unlockMemorialCg } from './engine/v3MinigamesEngine';
 import { applyMatchRewards, createMatchState } from './engine/matchEngine';
 import {
   listSaveSlots,
@@ -139,6 +147,10 @@ export const App: React.FC = () => {
     | 'camp'
     | 'world_cup'
     | 'cg_gallery'
+    | 'date_hub'
+    | 'league'
+    | 'newspaper'
+    | 'epilogue'
   >(null);
   const [activeStoryModal, setActiveStoryModal] = useState<{
     node: StoryNodeDef;
@@ -214,6 +226,14 @@ export const App: React.FC = () => {
     audioEngine.updateSettings(settings);
     saveSettings(settings);
   }, [settings]);
+
+  useEffect(() => {
+    if (!state) return;
+    const earned = earnedMemorials(state);
+    if (!earned.length) return;
+    const unlocked = new Set(getUnlockedCgIds());
+    for (const id of earned) if (!unlocked.has(id)) unlockMemorialCg(id);
+  }, [state?.romance, state?.graduated, state?.u18WorldCupWon]);
 
   // Trigger due main storyline chapter when on campus with no other modals blocking
   useEffect(() => {
@@ -327,7 +347,11 @@ export const App: React.FC = () => {
         if (monthAccum >= 2) {
           const delta = Math.floor(monthAccum);
           monthAccum -= delta;
+          const week = Math.floor(st.dayProgress / 25);
           st.dayProgress += delta;
+          if (Math.floor(st.dayProgress / 25) !== week) {
+            st.v4Gameplay = updateNationalRankings(st).v4Gameplay;
+          }
           if (st.dayProgress >= 95 && monthEndWarnedMonthRef.current !== st.totalMonthsElapsed) {
             const pendingList = getPendingMatchesForCurrentMonth(st);
             if (pendingList.length > 0) {
@@ -394,7 +418,8 @@ export const App: React.FC = () => {
             st,
             camRef.current,
             interRef.current,
-            now / 1000
+            now / 1000,
+            settings.reducedMotion
           );
         }
       }
@@ -402,7 +427,7 @@ export const App: React.FC = () => {
 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [screen, settings.fpsCap, openModal, eventQueue.length]);
+  }, [screen, settings.fpsCap, settings.reducedMotion, openModal, eventQueue.length]);
 
   const resetSessionUiState = () => {
     hasAutoFittedRef.current = false;
@@ -718,6 +743,7 @@ export const App: React.FC = () => {
     return (
       <MatchView
         gameState={state}
+        reducedMotion={settings.reducedMotion}
         initialMatch={activeMatch}
         onFinishMatch={(finalMatch) => {
           const playedPeriod = activeMatchPeriodRef.current;
@@ -1164,6 +1190,15 @@ export const App: React.FC = () => {
               <span className="hud-schedule-dot" aria-label="有新主线或宿敌记录" />
             )}
           </button>
+          <button className="btn btn-pink" style={{ position: 'relative' }} onClick={() => setOpenModal('date_hub')}>
+            约会
+            {(state.freeDateState.actionsLeftThisMonth > 0 || HEROINE_IDS.some(id => triggerHeroineChapter(state, id))) &&
+              <span className="hud-schedule-dot" aria-label="有周末行动或新剧情" />}
+          </button>
+          <button className="btn btn-gold" onClick={() => setOpenModal('league')}
+            title="全国排名、全明星、宿敌合宿、招牌绝技与荣誉头版">
+            {isAllStarWeekendReady(state) ? '★ 全明星' : '全国赛场'}
+          </button>
           <button className="btn btn-light" onClick={() => setOpenModal('cg_gallery')}>
             📸 相册
           </button>
@@ -1251,15 +1286,15 @@ export const App: React.FC = () => {
           onApplyOpeningChoice={(choiceId) => {
             if (choiceId === 'passion') {
               for (const p of state.roster) p.morale = Math.min(100, p.morale + 15);
-              if (state.managers.xiaoxia) state.managers.xiaoxia.affection = Math.min(100, state.managers.xiaoxia.affection + 10);
+              addManagerAffection(state, 'xiaoxia', 10);
               showToast('🔥 誓言生效：全队士气 +15，林小夏好感 +10！');
             } else if (choiceId === 'tactics') {
               state.points.tactics += 20;
-              if (state.managers.zhiqiu) state.managers.zhiqiu.affection = Math.min(100, state.managers.zhiqiu.affection + 10);
+              addManagerAffection(state, 'zhiqiu', 10);
               showToast('📊 誓言生效：战术点 +20，苏知秋好感 +10！');
             } else if (choiceId === 'fame') {
               state.reputation += 10;
-              if (state.managers.yuzhi) state.managers.yuzhi.affection = Math.min(100, state.managers.yuzhi.affection + 10);
+              addManagerAffection(state, 'yuzhi', 10);
               showToast('✨ 誓言生效：声望 +10，白书瑶好感 +10！');
             }
             setState({ ...state });
@@ -1701,15 +1736,43 @@ export const App: React.FC = () => {
       {openModal === 'world_cup' && (
         <WorldCupDreamTeamModal
           state={state}
-          onUpdateState={() => setState({ ...state })}
+          onUpdateState={() => {
+            setState({ ...state });
+            if (!saveGameToSlot('auto', state)) showToast('自动保存失败，请检查存储空间');
+            setSaveSlots(listSaveSlots());
+          }}
           onNotify={showToast}
           onClose={() => setOpenModal(null)}
         />
       )}
 
+      {openModal === 'league' && (
+        <AllStarModal state={state} onClose={() => setOpenModal(null)}
+          onArchive={() => setOpenModal('newspaper')}
+          onChange={next => {
+            setState(next);
+            if (!saveGameToSlot('auto', next)) showToast('自动保存失败，请检查存储空间');
+            setSaveSlots(listSaveSlots());
+          }} />
+      )}
+      {openModal === 'newspaper' && (
+        <NewspaperArchiveModal issues={state.v4Gameplay.issues}
+          onClose={() => setOpenModal(state.graduated ? null : 'league')} />
+      )}
+
       {/* MEMORIAL CG GALLERY MODAL */}
-      {openModal === 'cg_gallery' && (
-        <MemorialGalleryModal onClose={() => setOpenModal(null)} />
+      {openModal === 'date_hub' && (
+        <DateHubModal state={state} settings={settings} onSettings={setSettings}
+          onChange={next => {
+            setState(next);
+            if (!saveGameToSlot('auto', next)) showToast('自动保存失败，请检查存储空间');
+            setSaveSlots(listSaveSlots());
+          }} onClose={() => setOpenModal(null)} />
+      )}
+
+      {(openModal === 'cg_gallery' || openModal === 'epilogue') && (
+        <MemorialGalleryModal earned={earnedMemorials(state)} reduced={settings.reducedMotion}
+          showSecret={openModal === 'epilogue'} onClose={() => setOpenModal(null)} />
       )}
 
       {/* 3-YEAR GRADUATION CEREMONY MODAL */}
@@ -1717,6 +1780,9 @@ export const App: React.FC = () => {
         <GraduationModal
           state={state}
           report={gradReport}
+          onRomance={() => setOpenModal('date_hub')}
+          onArchive={() => setOpenModal('newspaper')}
+          onEpilogue={() => setOpenModal('epilogue')}
           onContinueFreePlay={() => {
             state.graduated = false;
             state.freePlayMode = true;
@@ -1726,7 +1792,8 @@ export const App: React.FC = () => {
           }}
           onNewGamePlus={(chosenManagerId) => {
             const protag = state.roster.find((p) => p.isProtagonist);
-            const finalMgrId = chosenManagerId ?? gradReport.endingManagerId;
+            const chosen = chosenHeroine(state);
+            const finalMgrId = chosen ? legacyManager[chosen] ?? null : chosenManagerId ?? gradReport.endingManagerId;
             const mgr = finalMgrId ? MANAGER_MAP[finalMgrId] : null;
             const updatedNg = saveGraduationToNewGamePlus(
               state,
@@ -1738,7 +1805,7 @@ export const App: React.FC = () => {
                 finalRank: gradReport.finalRank,
                 score: gradReport.totalScore,
                 championships: state.championshipsCount,
-                endingManagerName: mgr ? mgr.name : null,
+                endingManagerName: chosen ? HEROINES[chosen].name : mgr?.name ?? null,
                 completedAt: new Date().toISOString(),
               },
               finalMgrId,

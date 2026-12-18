@@ -10,6 +10,10 @@ import { RIVAL_CHARACTER_MAP } from '../data/storyline';
 import { ManagerPortrait, PlayerAvatar } from '../renderer/animeArt';
 import { audioEngine } from '../engine/audioEngine';
 
+import { GalgameStage, emotionNames } from './GalgameStage';
+import type { GameSettings, HeroineId } from '../engine/types';
+import { HEROINES, type HeroineLine, type ChapterChoice } from '../data/heroinesV4';
+
 export interface OpeningChoiceOption {
   id: 'passion' | 'tactics' | 'fame';
   label: string;
@@ -109,7 +113,127 @@ function detectEmotionBadge(text: string): string | null {
   return null;
 }
 
-export const StoryDialogModal: React.FC<StoryDialogModalProps> = ({
+export interface PersonalScene {
+  id: HeroineId;
+  title: string;
+  bg: string;
+  weather: React.ComponentProps<typeof GalgameStage>['weather'];
+  lines: HeroineLine[];
+  choices: ChapterChoice[];
+  cg?: string;
+  cgStart?: number;
+  audioUrl?: (index: number) => string | undefined;
+}
+
+interface PersonalProps {
+  scene: PersonalScene;
+  state: GameState;
+  settings: GameSettings;
+  onSettings: (settings: GameSettings) => void;
+  onCancel: () => void;
+  onComplete: (index: number) => void;
+}
+
+export function StoryDialogModal(props: StoryDialogModalProps | PersonalProps) {
+  return 'scene' in props ? <PersonalStory {...props} /> : <MainStory {...props} />;
+}
+
+function PersonalStory({ scene, state, settings, onSettings, onCancel, onComplete }: PersonalProps) {
+  const [idx, setIdx] = useState(0);
+  const [picked, setPicked] = useState<number>();
+  const [auto, setAuto] = useState(false);
+  const [log, setLog] = useState(false);
+  const [hide, setHide] = useState(false);
+  const [chars, setChars] = useState(0);
+  const done = useRef(false);
+  const profile = HEROINES[scene.id];
+  const route = state.romance[scene.id];
+  const choice = picked === undefined ? undefined : scene.choices[picked];
+  const line = choice?.reply ?? scene.lines[idx];
+  const last = !!choice || idx === scene.lines.length - 1;
+  const choosing = last && !choice && scene.choices.length > 0;
+  const typed = !!settings.reducedMotion || chars >= line.text.length;
+  const isCg = !!scene.cg && idx >= (scene.cgStart ?? 0);
+  const speaker = (l: HeroineLine) => l.speaker === 'me' ? '我' : l.speaker ? '旁白' : profile.name;
+  const clip = scene.audioUrl?.(choice ? scene.lines.length + (picked ?? 0) : idx);
+  const voice = !!settings.voiceEnabled;
+
+  useEffect(() => {
+    if (typed || hide || log) return;
+    const timer = window.setTimeout(() => setChars(c => c + 2), 32);
+    return () => window.clearTimeout(timer);
+  }, [chars, line, typed, hide, log]);
+
+  useEffect(() => {
+    if (!voice || line.speaker || log || hide) return;
+    let stopped = false;
+    const speak = () => {
+      if (stopped || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
+      const utterance = new SpeechSynthesisUtterance(line.text);
+      utterance.lang = 'zh-CN';
+      window.speechSynthesis.speak(utterance);
+    };
+    const audio = clip ? new Audio(clip) : null;
+    if (audio) void audio.play().catch(speak);
+    else speak();
+    return () => {
+      stopped = true;
+      audio?.pause();
+      window.speechSynthesis?.cancel();
+    };
+  }, [voice, line, clip, log, hide]);
+
+  function advance() {
+    if (done.current) return;
+    if (!typed) { setChars(line.text.length); return; }
+    if (choosing) return;
+    if (last) {
+      done.current = true;
+      onComplete(picked ?? 0);
+    } else {
+      setChars(0);
+      setIdx(idx + 1);
+    }
+  }
+
+  useEffect(() => {
+    if (!auto || !typed || choosing || hide || log || last) return;
+    const timer = window.setTimeout(() => { setChars(0); setIdx(idx + 1); }, Math.max(1700, line.text.length * (voice ? 240 : 90)));
+    return () => window.clearTimeout(timer);
+  }, [auto, typed, choosing, hide, log, last, idx, line, voice]);
+
+  return <div className="vn-film" role="dialog" aria-label={scene.title}>
+    <GalgameStage id={scene.id} emotion={line.expression} bg={isCg ? scene.cg! : scene.bg}
+      weather={scene.weather} cg={isCg} reduced={settings.reducedMotion} speaking={!line.speaker}
+      special={route.outfit === 'special'} />
+    {hide ? <button className="vn-restore" onClick={() => setHide(false)}>显示对话</button> : <>
+      <header>
+        <strong>{scene.title}</strong>
+        <button aria-pressed={voice} onClick={() => onSettings({ ...settings, voiceEnabled: !voice })}>语音 {voice ? '开' : '关'}</button>
+        <button aria-pressed={auto} onClick={() => setAuto(!auto)}>自动</button>
+        <button disabled={last} onClick={() => { setIdx(scene.lines.length - 1); setChars(Infinity); }}>快进</button>
+        <button onClick={() => setLog(!log)}>{log ? '返回' : '回看'}</button>
+        <button onClick={() => setHide(true)}>隐藏</button>
+        {!choice && <button onClick={onCancel}>退出</button>}
+      </header>
+      {log ? <section className="vn-log">
+        {scene.lines.slice(0, idx + 1).map((l, i) => <p key={i}><b>{speaker(l)}</b>　{l.text}</p>)}
+        {choice && <><p>我　{choice.text}</p><p>{profile.name}　{line.text}</p></>}
+      </section> : <section className="vn-dialog">
+        <button className="vn-line" onClick={advance}>
+          <b style={{ borderColor: profile.color }}>{speaker(line)}　<small>{emotionNames[line.expression]}</small></b>
+          <em>♥ {Math.max(0, Math.min(100, route.heartbeat + (choice?.heartbeat ?? 0)))}</em>
+          <span className={isCg ? 'vn-letter' : ''}>{typed ? line.text : line.text.slice(0, chars)}</span>
+          <small>{typed && last ? choosing ? '请选择' : '完成 ✓' : '继续 ▸'}</small>
+        </button>
+        {choosing && typed && scene.choices.map((c, i) =>
+          <button className="vn-option" key={i} onClick={() => { setPicked(i); setChars(0); }}>{c.text}</button>)}
+      </section>}
+    </>}
+  </div>;
+}
+
+const MainStory: React.FC<StoryDialogModalProps> = ({
   state,
   node,
   isReplay = false,

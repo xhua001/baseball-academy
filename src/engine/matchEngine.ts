@@ -25,6 +25,13 @@ import {
 import { CONSUMABLE_MAP, rollPostMatchConsumables } from '../data/consumables';
 import { MANAGER_MAP } from '../data/managers';
 
+import { applyMatchHighlight, getHeroineActivePerks, heroineForManager } from './romanceEngine';
+import { evaluateMatchCutin } from './animationV4';
+import { HEROINE_IDS } from '../data/heroinesV4';
+import { getRivalForSchool } from './storyEngine';
+import { beginDuel, createZone, finishDuel } from './zoneAndSignatureEngine';
+import { CAMP_DRILLS, recordNewspaperIssue, updateNationalRankings } from './v4GameplayEngine';
+
 export const TACTIC_META: Record<
   MatchTactic,
   { name: string; desc: string; isOffense: boolean; isSpecial?: boolean }
@@ -117,6 +124,7 @@ export function createMatchState(
     rival,
     tournament,
     roundName,
+    zone: createZone(),
     inning: 1,
     isTop: true, // Top = rival bats, Bottom = player bats
     outs: 0,
@@ -130,7 +138,7 @@ export function createMatchState(
     playerBatterIdx: 0,
     pitcherId: pitcher.id,
     pitcherStaminaLeft: Math.max(40, pStats.stamina + 25),
-    spiritGauge: 35,
+    spiritGauge: HEROINE_IDS.some(id => getHeroineActivePerks(state, id).guard) ? 50 : 35,
     managerCheerUsed: false,
     speed: 1,
     pausedForClutch: null,
@@ -138,6 +146,10 @@ export function createMatchState(
     finished: false,
     playerWon: false,
     logs: [
+      ...(getHeroineActivePerks(state, 'zhiqiu').maxed ? [{
+        inning: 1, isTop: true,
+        text: `知秋的赛前侦察 · ${rival.style}，王牌球速 ${rival.aceVelocity} km/h。${rival.aceVelocity >= 145 ? '缩短挥棒，优先巧打。' : '看准直球，尝试强振。'}`,
+      }] : []),
       {
         inning: 1,
         isTop: true,
@@ -305,9 +317,12 @@ export function stepMatchPlateAppearance(
   match: MatchState,
   state: GameState,
   chosenTactic?: MatchTactic | null,
-  skipClutchCheck = false
+  skipClutchCheck = false,
+  reducedMotion = false
 ): MatchState {
   if (match.finished) return match;
+  match.lastCutin = null;
+  match.duelDisplay = undefined;
 
   const lineup = getLineup(state.roster);
   const pitcher =
@@ -321,11 +336,30 @@ export function stepMatchPlateAppearance(
 
   // Check clutch moment if no tactic already applied
   if (!tactic && !skipClutchCheck && shouldTriggerClutch(match, pitcher)) {
+    // The active manager is on the sideline. A passive cheer is separate from her manual skill.
+    const heroineId = heroineForManager(state.activeManagerId);
+    const crisis = (match.isTop && match.bases.every(Boolean) && match.playerScore - match.rivalScore <= 3)
+      || (match.inning >= 7 && match.playerScore < match.rivalScore);
+    if (crisis && heroineId && !match.crisisCheerUsed && match.spiritGauge < 100) {
+      const cheer = evaluateMatchCutin({
+        ...match, play: 'crisis', heroineId, bondLevel: state.romance[heroineId].bondLevel,
+      });
+      if (cheer) {
+        match.crisisCheerUsed = true;
+        match.spiritGauge = 100;
+        match.lastCutin = reducedMotion ? null : cheer;
+        match.logs.push({ inning: match.inning, isTop: match.isTop,
+          text: cheer.title + '！全队士气升至 100！', highlight: 'special' });
+      }
+    }
     match.pausedForClutch = buildClutchPrompt(match, state, batter, pitcher);
     return match;
   }
 
   // Handle special tactics before plate appearance resolution
+  const tacticMult = tactic ? getHeroineActivePerks(state, 'zhiqiu').multiplier : 1;
+  const protectedRival = getHeroineActivePerks(state, 'lu_zhaoning').maxed && !!getRivalForSchool(match.rival.id);
+  if (protectedRival) match.spiritGauge = Math.max(30, match.spiritGauge);
   let bonusAttack = 0;
   let bonusHR = 0;
   let bonusDefense = 0;
@@ -402,6 +436,18 @@ export function stepMatchPlateAppearance(
     return match;
   }
 
+  // Only actual duels spend a turn. A paused prompt, walk or baserunning play does not.
+  const actor = match.isTop ? state.roster.find(p => p.id === match.pitcherId) ?? pitcher : batter;
+  const crisis = match.bases.every(Boolean) ||
+    (match.inning >= 7 && Math.abs(match.playerScore - match.rivalScore) <= 2);
+  const duel = beginDuel(match.zone, actor.id, match.isTop ? 'pitch' : 'batting', crisis,
+    state.v4Gameplay.signatures[actor.id]);
+  const rival = getRivalForSchool(match.rival.id);
+  const bond = rival && actor.isProtagonist && crisis ? state.v4Gameplay.duoBonds[rival.id] ?? 0 : 0;
+  const combo = rival && bond ? CAMP_DRILLS[rival.id].combo : undefined;
+  const effective = (base: number) => duel.effective(base) + bond / 5;
+  const previousHits = match.isTop ? match.rivalHits : match.playerHits;
+
   // Resolve plate appearance
   if (!match.isTop) {
     // === PLAYER BATTING ===
@@ -459,7 +505,7 @@ export function stepMatchPlateAppearance(
         return checkHalfInningEnd(match, state);
       }
     } else if (tactic === 'steal' && (b1 || b2)) {
-      const stealChance = Math.min(0.9, 0.45 + bStats.speed / 160 + (batter.traits.includes('speedster') ? 0.2 : 0));
+      const stealChance = Math.min(0.9, (0.45 + bStats.speed / 160 + (batter.traits.includes('speedster') ? 0.2 : 0)) * tacticMult);
       if (Math.random() < stealChance) {
         const { newBases, runs } = advanceRunners(match.bases, 1);
         newBases[0] = false;
@@ -496,9 +542,11 @@ export function stepMatchPlateAppearance(
     }
 
     const rivalPitchRating = match.rival.teamRating;
+    power = effective(power);
+    contact = effective(contact);
     const hitProb = Math.min(
       0.68,
-      Math.max(0.14, 0.28 + (contact + bonusAttack - rivalPitchRating) / 165)
+      Math.max(0.14, (0.28 + (contact + bonusAttack - rivalPitchRating) / 165) * tacticMult)
     );
     const hrProb = Math.min(
       0.34,
@@ -508,6 +556,9 @@ export function stepMatchPlateAppearance(
     const roll = Math.random();
     if (roll < hrProb) {
       const { newBases, runs } = advanceRunners(match.bases, 4);
+      match.lastCutin = evaluateMatchCutin({
+        ...match, play: 'hr', name: batter.name, power: power + bonusAttack, runs, reducedMotion,
+      });
       match.bases = newBases;
       match.playerScore += runs;
       match.playerInningScores[match.inning - 1] =
@@ -570,13 +621,13 @@ export function stepMatchPlateAppearance(
     match.playerBatterIdx += 1;
   } else {
     // === RIVAL BATTING (PLAYER PITCHING) ===
-    const curPitcher =
-      state.roster.find((p) => p.id === match.pitcherId) || pitcher;
+    const curPitcher = actor;
     const pStats = getEffectiveStats(curPitcher, state.equipmentStars);
     const activeChem = computeActiveChemistry(state);
     const arsenalBonus = computePitchArsenalMatchBonus(curPitcher);
     const pMaxStam = Math.max(40, pStats.stamina + 25);
-    const fatiguePenalty = match.pitcherStaminaLeft <= pMaxStam * 0.25 ? 16 : 0;
+    const fatiguePenalty = protectedRival && match.inning >= 8 ? 0 :
+      match.pitcherStaminaLeft <= pMaxStam * 0.25 ? 16 : 0;
 
     let pitchPower =
       (pStats.velocity - 108) * 1.35 +
@@ -602,13 +653,14 @@ export function stepMatchPlateAppearance(
     if (tactic === 'pitch_challenge') pitchPower += 10;
     if (tactic === 'pitch_corner') pitchPower += 12;
     if (tactic === 'infield_in') pitchPower += 8;
+    pitchPower = effective(pitchPower);
 
     const staminaCost = curPitcher.traits.includes('iron_arm') ? 4 : 6;
     match.pitcherStaminaLeft = Math.max(0, match.pitcherStaminaLeft - staminaCost);
 
     const rivalHitProb = Math.min(
       0.55,
-      Math.max(0.11, 0.27 + (match.rival.teamRating - pitchPower) / 160)
+      Math.max(0.11, (0.27 + (match.rival.teamRating - pitchPower) / 160) / tacticMult)
     );
     const rivalHrProb = Math.min(
       0.16,
@@ -654,8 +706,19 @@ export function stepMatchPlateAppearance(
       });
       match.lastPlayAnim = { type: 'hit', label: '对手安打', timestamp: Date.now() };
     } else {
-      match.outs += 1;
       const isK = Math.random() < 0.45 + (pStats.velocity - 130) / 100;
+      // Reuse the existing outcome roll. Only an exceptional play in scoring danger is a dive.
+      const greatCatch = !isK && roll >= 0.9 && (match.bases[1] || match.bases[2] || match.inning >= 9);
+      if (match.lastDefenseCutinInning !== match.inning) {
+        match.lastCutin = evaluateMatchCutin({
+          inning: match.inning, outs: match.outs, bases: match.bases, name: curPitcher.name,
+          play: isK ? 'strikeout' : greatCatch ? 'great_catch' : 'out',
+          rivalDuel: match.outs === 2 && !!getRivalForSchool(match.rival.id),
+          youthSpirit: tactic === 'youth_spirit', reducedMotion,
+        });
+        if (match.lastCutin) match.lastDefenseCutinInning = match.inning;
+      }
+      match.outs += 1;
       if (isK) curPitcher.careerStrikeouts += 1;
       match.spiritGauge = Math.min(100, match.spiritGauge + 8);
       const effectiveVel =
@@ -680,12 +743,13 @@ export function stepMatchPlateAppearance(
       match.logs.push({
         inning: match.inning,
         isTop: true,
-        text: `${specialLabel} 🔥 ${curPitcher.name} ${isK ? `飙出 ${effectiveVel}km/h 霸气三振` : `以 ${effectiveVel}km/h 刚速球压制对手出局`}！（${match.outs}出局）`,
+        text: greatCatch ? `${specialLabel} 外野手飞扑接杀，迅速回传内野！（${match.outs}出局）`
+          : `${specialLabel} 🔥 ${curPitcher.name} ${isK ? `飙出 ${effectiveVel}km/h 霸气三振` : `以 ${effectiveVel}km/h 刚速球压制对手出局`}！（${match.outs}出局）`,
         highlight: canTriggerFastball ? 'special' : 'out',
       });
       match.lastPlayAnim = {
         type: 'out',
-        label: isK ? `三振出局! ${effectiveVel}km/h` : '精彩守备出局',
+        label: isK ? `三振出局! ${effectiveVel}km/h` : greatCatch ? '飞扑接杀' : '精彩守备出局',
         timestamp: Date.now(),
         pitcherId: curPitcher.id,
         pitcherName: curPitcher.name,
@@ -696,6 +760,17 @@ export function stepMatchPlateAppearance(
     }
   }
 
+  match.zone = finishDuel(match.zone, duel,
+    match.isTop ? match.rivalHits === previousHits : match.playerHits > previousHits);
+  if (duel.turns || duel.move || combo) {
+    match.duelDisplay = {
+      player: actor.name, turns: duel.turns, move: duel.move?.name, combo,
+      sequence: match.lastPlayAnim.timestamp,
+    };
+    const last = match.logs[match.logs.length - 1];
+    const tags = [duel.awakened && '极意觉醒', duel.move?.name, combo].filter(Boolean);
+    if (tags.length) last.text = `【${tags.join(' · ')}】${last.text}`;
+  }
   // Keep log size tidy
   if (match.logs.length > 60) {
     match.logs = match.logs.slice(-60);
@@ -803,10 +878,15 @@ export function applyMatchRewards(
   const bonuses = getManagerPassiveBonuses(state);
   const spSummary = computeMonthlySponsorSummary(state);
   const winMult = match.playerWon ? 1.0 : 0.45;
-  const fundsGain = Math.round(
+  const headline = getHeroineActivePerks(state, 'wen_zhixia').maxed && match.playerScore - match.rivalScore >= 5;
+  if (headline) state.newsTicker.unshift(`《青春体坛》头版特写 · ${state.schoolName}大胜${match.rival.name}！资金 +300，声望 +5`);
+  if ((match.playerWon && !match.rivalScore) || match.logs.some(log => !log.isTop && log.highlight === 'hr')) {
+    state.romance = applyMatchHighlight(state).romance;
+  }
+  const fundsGain = (headline ? 300 : 0) + Math.round(
     match.rival.rewardFunds * winMult * bonuses.incomeMult * spSummary.matchFundsMult
   );
-  const reputationGain = Math.round(
+  const reputationGain = (headline ? 5 : 0) + Math.round(
     match.rival.rewardReputation *
       winMult *
       bonuses.reputationMult *
@@ -816,6 +896,16 @@ export function applyMatchRewards(
 
   state.funds += fundsGain;
   state.reputation += reputationGain;
+  const margin = match.playerScore - match.rivalScore;
+  const points = match.tournament === 'practice' ? 12 : 32;
+  state.v4Gameplay = updateNationalRankings(state, match.playerWon ? points + Math.min(8, margin) : -points / 2).v4Gameplay;
+  const report = `${match.roundName} · ${state.schoolName} ${match.playerScore}∶${match.rivalScore} ${match.rival.name}，安打 ${match.playerHits}∶${match.rivalHits}。`;
+  if (match.playerWon && margin >= 5) {
+    state.v4Gameplay = recordNewspaperIssue(state, 'big_win', `${state.schoolName}净胜 ${margin} 分`, report).v4Gameplay;
+  }
+  if (match.playerWon && match.rivalHits === 0) {
+    state.v4Gameplay = recordNewspaperIssue(state, 'no_hitter', `${state.schoolName}投手群联手封锁，零安打！`, report).v4Gameplay;
+  }
   if (!Array.isArray(state.completedPeriodsThisMonth)) {
     state.completedPeriodsThisMonth = [];
   }
@@ -901,6 +991,8 @@ export function applyMatchRewards(
       new_year: '1月新年全国杯',
     };
     state.championshipsCount += 1;
+    state.v4Gameplay = recordNewspaperIssue(state, 'championship',
+      `${state.schoolName}夺得${labelMap[match.tournament]}冠军`, report).v4Gameplay;
     state.trophies.push({
       year: state.year,
       tournament: labelMap[match.tournament],

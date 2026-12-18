@@ -1,0 +1,150 @@
+/* The field canvas reserves its top 46px for the play label. */
+.match-cutin {
+  position: absolute;
+  inset: 48px 0 0;
+  z-index: 1;
+  width: 100%;
+  height: calc(100% - 48px);
+  overflow: hidden;
+  isolation: isolate;
+  container-type: size;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+  animation: mc-life var(--duration) both;
+}
+.mc-strip {
+  position: absolute;
+  inset: 5% 0;
+  display: flex;
+  align-items: center;
+  clip-path: polygon(0 16%, 100% 0, 100% 84%, 0 100%);
+  background: linear-gradient(110deg, #0924459c, #0b1834f5 56%, #10172bea);
+  animation: mc-enter 215ms cubic-bezier(.16,.9,.23,1) both;
+}
+.mc-lines {
+  position: absolute;
+  inset: -40%;
+  background: repeating-linear-gradient(162deg, transparent 0 13px, currentColor 14px, transparent 16px 32px);
+  opacity: .18;
+  animation: mc-rush 480ms linear infinite;
+}
+.mc-magic_pitch .mc-lines { opacity: .48; animation-duration: 260ms; }
+.mc-trail, .mc-portrait {
+  position: absolute;
+  inset: 5% auto 5% 2%;
+  width: 48%;
+  height: 90%;
+}
+.mc-trail { filter: drop-shadow(0 0 5px currentColor); }
+.mc-portrait { width: 38%; left: 5%; }
+.mc-ace {
+  display: grid;
+  place-items: center;
+  clip-path: polygon(15% 29%, 100% 12%, 84% 68%, 0 83%);
+  background: linear-gradient(150deg, currentColor, #13203a);
+}
+.mc-ace .player-illustration {
+  width: min(38cqw, 95cqh) !important;
+  height: min(38cqw, 95cqh) !important;
+  transform: scale(1.55);
+}
+.mc-copy {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2cqh;
+  margin-left: 51%;
+  width: 45%;
+  font-size: min(4cqw, 10cqh, 26px);
+  font-weight: 800;
+  line-height: 1.2;
+  color: white;
+  text-align: left;
+  text-shadow: 0 2px 3px #071123;
+}
+.mc-copy strong {
+  font-size: 1.85em;
+  font-weight: 1000;
+  font-style: italic;
+  color: var(--accent);
+  text-shadow: .04em .06em #111835, .07em .09em #ffffff40;
+}
+.mc-sub { overflow-wrap: anywhere; }
+.mc-stat {
+  background: var(--accent);
+  color: #111835;
+  padding: .22em .65em;
+  border-radius: .3em;
+  font-variant-numeric: tabular-nums;
+  font-size: .95em;
+  text-shadow: none;
+}
+.mc-heroine_cheer .mc-copy { margin-left: 42%; width: 55%; font-size: min(4cqw, 8cqh, 24px); gap: 1.5cqh; }
+.mc-heroine_cheer strong { font-size: 1.28em; }
+.mc-heroine_cheer .mc-sub {
+  background: #fff8f0;
+  color: #1e2442;
+  text-shadow: none;
+  padding: .32em .65em;
+  border-radius: 1em 1em 1em .1em;
+}
+.mc-homerun_arc .mc-strip { animation: mc-shake 260ms 90ms both; }
+.mc-impact {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 12% 68%, white 10%, #fff4bb 40%, #ffd66c33 80%);
+  animation: mc-hitstop 90ms steps(1,end) forwards;
+}
+.mc-homerun_arc .mc-strip::before {
+  content: '';
+  position: absolute;
+  left: 6%;
+  top: 65%;
+  width: 18cqh;
+  height: 18cqh;
+  border: 1.4cqh solid #fff7cc;
+  box-shadow: 0 0 3cqh #ffd943, inset 0 0 3cqh #ffd943;
+  border-radius: 50%;
+  animation: mc-wave 430ms 90ms both;
+}
+@keyframes mc-wave {
+  from {transform: translate(-50%,-50%) scale(.2)}
+  to {transform: translate(-50%,-50%) scale(6); opacity: 0}
+}
+.mc-burst { position: absolute; inset: 70% auto auto 45%; }
+.mc-burst i {
+  position: absolute;
+  width: min(1.3cqw, 10px);
+  height: min(4cqh, 18px);
+  background: currentColor;
+  animation: mc-pop 1150ms ease-out both;
+}
+.mc-burst i:nth-child(3n) { color: #ff6576; }
+.mc-burst i:nth-child(3n+1) { color: #7eeaff; }
+.mc-dust { left: 18%; top: 78%; }
+.mc-dust i { border-radius: 50%; background: #f3bc7d; width: 3cqw; animation-name: mc-scatter; }
+@keyframes mc-life { 0%, 86% {opacity: 1} 100% {opacity: 0} }
+@keyframes mc-enter { from {transform: translate3d(-100%,0,0)} }
+@keyframes mc-rush { to {transform: translate3d(0,34px,0)} }
+@keyframes mc-hitstop { from {opacity: 1} to {opacity: 0} }
+@keyframes mc-shake {
+  0%,100% {transform: translate3d(0,0,0)}
+  20%,60% {transform: translate3d(-3px,2px,0)}
+  40%,80% {transform: translate3d(3px,-2px,0)}
+}
+@keyframes mc-pop {
+  from {opacity: 0; transform: scale(.2)}
+  10% {opacity: 1}
+  65% {transform: translate3d(var(--dx),var(--dy),0) rotate(260deg)}
+  to {opacity: 0; transform: translate3d(var(--dx),15cqh,0) rotate(495deg)}
+}
+@keyframes mc-scatter {
+  from {opacity: 0; transform: scale(.1)}
+  15% {opacity: .9}
+  to {opacity: 0; transform: translate3d(calc(var(--dx) * .55), calc(var(--dy) * .4),0) scale(1.8)}
+}

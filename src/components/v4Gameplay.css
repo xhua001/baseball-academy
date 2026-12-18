@@ -1,0 +1,69 @@
+.hud-bottom { overflow-x: auto; scrollbar-width: none; }
+.hud-bottom .thumb-group { flex-shrink: 0; }
+.league, .league-archive { font-size: 14px; line-height: 1.55; }
+.league h3, .paper-layout h3 { margin: 6px 0; color: #18395b; }
+.league nav, .league-rivals { display: flex; background: #e6edf3; }
+.league nav button, .league-rivals button {
+  cursor: pointer; border: none; font: inherit; color: #25415e; background: transparent;
+  font-weight: 700; flex: 1 0 auto; padding: 10px 6px;
+}
+.league nav button[aria-pressed=true], .league-rivals button[aria-pressed=true] {
+  color: #fff; background: #134d64; box-shadow: inset 0 -4px #fbbf24;
+}
+.league button:disabled { opacity: .6; cursor: default; }
+.league-grid, .paper-layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 18px; }
+.league-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 8px; }
+.league-table td, .league-table th { padding: 4px; border-bottom: 1px solid #d9e2ee; text-align: left; }
+.league-table th { background: #173758; color: white; }
+.league-table .home { background: #ffe09d; font-weight: 900; }
+.league-camp { align-self: start; position: sticky; top: 0; background: #ecf4f2; padding: 12px; border-left: 4px solid #13716d; }
+.league-rivals { display: grid; grid-template-columns: 1fr 1fr; }
+.league-rivals button { font-size: 12px; }
+.league-rivals b { display: block; }
+.derby, .league-lab { width: min(100%, 610px); margin: auto; padding: 12px; }
+.derby { text-align: center; }
+.derby-track {
+  position: relative; height: 36px; background: #142c43; margin: 20px auto;
+  border-radius: 6px; box-shadow: 0 3px #b0c6cd;
+}
+.derby-track i {
+  position: absolute; top: 0; bottom: 0; width: 36%;
+  background: linear-gradient(90deg,#5784ad 16.67%,#098675 16.67% 37.5%,#f5b21d 37.5% 62.5%,#098675 62.5% 83.33%,#5784ad 83.33%);
+}
+.derby-track span {
+  position: absolute; top: 50%; left: 0; width: 25px; height: 25px; border-radius: 50%;
+  transform: translate(-50%, -50%); background: white; border: 3px dashed #be3730; box-shadow: 0 0 0 2px white;
+}
+.derby .btn { min-width: 160px; }
+.league-lab label { display: grid; grid-template-columns: 64px 1fr; align-items: center; margin-top: 8px; }
+.league select, .league input, .paper-layout select {
+  max-width: 100%; min-width: 0; padding: 8px; font: inherit; border: 1px solid #91a5b9; border-radius: 6px;
+  background: white; color: #143051;
+}
+.league-archive.modal-backdrop { z-index: 110; }
+.league-archive .modal-header { background: #882d28; }
+.paper-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 2.1fr); align-items: start; }
+.paper-layout canvas { width: 100%; box-shadow: 1px 4px 10px #32241244; }
+.paper-layout select { width: 100%; margin: 6px 0; }
+.duel-flash {
+  pointer-events: none; position: absolute; z-index: 3; left: 2%; bottom: 6%; max-width: 96%;
+  padding: 6px 14px; font-size: clamp(11px, 1.5vw, 16px); font-weight: bold;
+  background: linear-gradient(100deg,#0b2948fa,#084854eb); color: white; border-left: 4px solid #ffbf30;
+  box-shadow: 0 0 14px #48dfef77; border-radius: 2px 12px 12px 2px;
+}
+.duel-flash b { color: #ffda79; margin: 0 8px; }
+.duel-flash strong { color: #8dffff; }
+@media (prefers-reduced-motion:no-preference) {
+  .duel-flash.animate { animation: duel-enter .27s ease-out; }
+  @keyframes duel-enter { from { transform: translateX(-24px); opacity: .3; } }
+}
+@media (max-height: 550px), (max-width: 800px) {
+  .league, .league-archive, .league-table { font-size: 12px; }
+  .league nav button { font-size: 11px; padding: 8px 3px; }
+  .league-grid, .paper-layout { gap: 8px; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+  .league-camp { padding: 6px; position: static; }
+  .league-rivals button { padding: 5px 2px; font-size: 11px; }
+  .derby { padding: 0 8px; }
+  .derby-track { margin: 10px auto; height: 30px; }
+  .derby h3, .derby p { margin: 4px auto; }
+}

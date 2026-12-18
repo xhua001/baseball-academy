@@ -1,3 +1,5 @@
+import type { MatchCutinEvent } from './animationV4';
+
 export type Gender = 'male' | 'female';
 
 export type Position =
@@ -266,6 +268,8 @@ export interface MatchLogEntry {
 }
 
 export interface MatchState {
+  zone: import('./zoneAndSignatureEngine').ZoneState;
+  duelDisplay?: { player: string; turns: number; move?: string; combo?: string; sequence: number };
   rival: RivalSchoolDef;
   tournament: MatchTournamentType;
   roundName: string;
@@ -291,6 +295,9 @@ export interface MatchState {
   playerWon: boolean;
   logs: MatchLogEntry[];
   fastballCutinCount: number;
+  lastCutin?: MatchCutinEvent | null;
+  lastDefenseCutinInning?: number;
+  crisisCheerUsed?: boolean;
   sonicAceTriggered: boolean;
   lastPlayAnim: {
     type: 'idle' | 'pitch' | 'hit' | 'hr' | 'out' | 'special';
@@ -439,7 +446,39 @@ export interface NewGamePlusData {
   playthroughCount: number;
 }
 
+export type HeroineId = 'xiaoxia' | 'zhiqiu' | 'shuyao' | 'wen_zhixia' | 'lu_zhaoning';
+export type HeroineExpression = 'normal' | 'happy' | 'blush' | 'surprised' | 'tearful';
+export type DateLocationId = 'wutong_cafe' | 'riverside_walk' | 'nanjing_west_shop'
+  | 'bund_clocktower' | 'school_rooftop' | 'chenghuang_festival';
+export type RomanceEnding = 'true_love' | 'youth_partners';
+
+export interface HeroineRomanceState {
+  bondLevel: 0 | 1 | 2 | 3 | 4 | 5;
+  heartbeat: number;
+  unlockedChapters: number[]; // completed acts, in order
+  datesCount: number;
+  giftedIds: string[];
+  outfit: 'uniform' | 'special';
+  confessed: boolean;
+  endingType: RomanceEnding | null;
+}
+export type RomanceState = Record<HeroineId, HeroineRomanceState>;
+
+export interface FreeDateState {
+  actionsLeftThisMonth: number;
+  lastDateMonthKey: string;
+  history: {
+    monthKey: string;
+    heroine: HeroineId;
+    location?: DateLocationId;
+    gift?: string;
+    gain: number;
+  }[];
+}
+
 export interface GameSettings {
+  voiceEnabled?: boolean;
+  reducedMotion?: boolean;
   fpsCap: 30 | 60;
   bgmEnabled: boolean;
   sfxEnabled: boolean;
@@ -596,6 +635,7 @@ export interface StoryProgressState {
 }
 
 export interface GameState {
+  v4Gameplay: import('./v4GameplayEngine').V4GameplayState;
   version: number;
   schoolName: string;
   year: 1 | 2 | 3; // 高一, 高二, 高三
@@ -617,6 +657,8 @@ export interface GameState {
   trainingPreset: TrainingPreset['id'];
   activeManagerId: string;
   managers: Record<string, ManagerState>;
+  romance: RomanceState;
+  freeDateState: FreeDateState;
   inventoryEquipment: string[];
   inventoryConsumables: Record<string, number>;
   trophies: { year: number; tournament: string; title: string }[];

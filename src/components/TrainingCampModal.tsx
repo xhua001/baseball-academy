@@ -24,7 +24,7 @@ export const TrainingCampModal: React.FC<TrainingCampModalProps> = ({
   onClose,
 }) => {
   const [session, setSession] = useState<ExtractionCampSession>(() =>
-    createExtractionCampSession(state.year, season)
+    createExtractionCampSession(state.year, season, state)
   );
   const teamRating = useMemo(() => getTeamRating(state.roster), [state.roster]);
 

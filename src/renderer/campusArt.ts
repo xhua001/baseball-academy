@@ -1,8 +1,17 @@
 import type { WeatherType } from '../engine/types';
+import type { CampusFestival, CampusTimeOfDay, StadiumVisualTier } from '../engine/animationV4';
 import anchors from './facilityAnchors.json';
 
 type Point = readonly [number, number];
 type Context = CanvasRenderingContext2D;
+
+export interface CampusScene {
+  timeOfDay: CampusTimeOfDay;
+  festival: CampusFestival;
+  tier: StadiumVisualTier;
+  practiceLot?: Point;
+  reducedMotion: boolean;
+}
 
 export function facilityArtUrl(id: string) {
   return `${import.meta.env.BASE_URL}assets/academy/facilities/${id}.png`;
@@ -164,9 +173,200 @@ function paintTown(
   ctx.restore();
 }
 
+/** Coordinates use a 2×2 footprint with its north corner at (0, 0). */
+function enterBallpark(ctx: Context, x: number, y: number, scale: number, wide: boolean) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  // Project the pro stadium's extra grid column along the southeast axis.
+  if (wide) ctx.transform(1.25, .125, .5, 1.25, 0, 0);
+}
+
+export function drawBallpark(ctx: Context, x: number, y: number, scale: number,
+  tier: StadiumVisualTier, wide = false) {
+  enterBallpark(ctx, x, y, scale, wide);
+  const ground: Point[] = [[0,1],[62,32],[0,63],[-62,32]];
+  const dirt = tier === 1 ? '#d9af70' : '#c86d44';
+  polygon(ctx, ground, tier === 1 ? '#c69a62' : '#357759', '#496b49');
+  ctx.save();
+  ctx.clip();
+  if (tier === 3) {
+    for (let i = -128; i < 64; i += 28) {
+      polygon(ctx, [[i,0],[i+14,0],[i+142,64],[i+128,64]], '#52a563');
+    }
+  } else if (tier === 1) {
+    for (let i = 0; i < 190; i++) {
+      ctx.fillStyle = i % 2 ? '#dbb781' : '#b48954';
+      ctx.fillRect(noise(i,1)*124-62, noise(i,2)*64, 1.7, 1);
+    }
+  }
+  ctx.restore();
+  if (tier === 2) {
+    for (const side of [-1,1]) {
+      line(ctx, [[0,-3],[side*57,25]], '#234559', 2);
+      for (let i=0; i<=56; i+=7) line(ctx, [[side*i,i/2-4],[side*i,i/2+1]], '#254753', 1);
+    }
+  }
+  // Clay fan, grass island and chalk from home to the foul poles.
+  ctx.beginPath();
+  ctx.moveTo(0, 55);
+  ctx.lineTo(-34, 38);
+  ctx.quadraticCurveTo(0, 8, 34, 38);
+  ctx.closePath();
+  ctx.fillStyle = dirt;
+  ctx.fill();
+  if (tier > 1) polygon(ctx, [[0,32],[17,40],[0,49],[-17,40]], '#64a861');
+  const chalk = tier === 1 ? '#f4d39f' : '#fffdf2';
+  line(ctx, [[-49,29],[0,54],[49,29]], chalk, 1.35);
+  line(ctx, [[-24,42],[0,30],[24,42]], chalk, 1);
+  ellipse(ctx, 0, 41, 6, 3, dirt);
+  line(ctx, [[-2,41],[2,41]], chalk);
+  for (const [bx,by] of [[0,54],[-24,42],[0,30],[24,42]]) {
+    polygon(ctx, [[bx-3,by],[bx,by-1.6],[bx+3,by],[bx,by+1.6]], chalk);
+  }
+  if (tier === 3) {
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.scale(side, 1);
+      polygon(ctx, [[8,6],[55,29],[44,33],[0,11]], '#183957');
+      for (let row = 0; row < 3; row++) {
+        line(ctx, [[7,5+row*3],[49,26+row*3]], row === 1 ? '#ef8958' : '#67c2e7', 2);
+      }
+      for (const post of [13, 32, 51]) line(ctx, [[post,post/2],[post,post/2-14]], '#28465e', 2);
+      polygon(ctx, [[3,-13],[56,13],[44,18],[-8,-7]], '#e6f5f5', '#3e647b');
+      line(ctx, [[-8,-6],[44,19]], '#3982a6', 3);
+      ctx.restore();
+    }
+    ctx.fillStyle = '#17283e';
+    ctx.fillRect(-17, -17, 34, 20);
+    ctx.fillStyle = '#3c6886';
+    ctx.fillRect(-16,-16,32,2);
+    drawScoreboardLeds(ctx);
+  }
+  ctx.restore();
+}
+
+function drawScoreboardLeds(ctx: Context) {
+  ctx.shadowColor = '#71ffcf';
+  ctx.shadowBlur = 4;
+  ctx.fillStyle = '#a0ffcb';
+  for (const left of [-11, 4]) {
+    ctx.fillRect(left, -12, 7, 2);
+    ctx.fillRect(left, -5, 7, 2);
+    ctx.fillRect(left, -10, 2, 5);
+    ctx.fillRect(left+5, -10, 2, 5);
+  }
+  ctx.fillRect(-1,-10,2,2);
+  ctx.fillRect(-1,-6,2,2);
+  ctx.shadowBlur = 0;
+  for (let i = -14; i <= 14; i += 4) ctx.fillRect(i, 0, 2, 1);
+}
+
+/** Draw the luminous surfaces after the night wash so the lights stay bright. */
+export function lightBallpark(ctx: Context, x: number, y: number, scale: number,
+  tier: StadiumVisualTier, wide = false) {
+  enterBallpark(ctx, x, y, scale, wide);
+  if (tier === 3) drawScoreboardLeds(ctx);
+  for (const side of [-1,1]) {
+    const pole = side * 42;
+    line(ctx, [[pole,21],[pole,-12]], '#315277', 2);
+    const beam = ctx.createLinearGradient(pole,-10,0,42);
+    beam.addColorStop(0, '#ffffead9');
+    beam.addColorStop(1, '#d8faff14');
+    ctx.beginPath();
+    ctx.moveTo(pole-4,-9);
+    ctx.lineTo(pole+4,-9);
+    ctx.lineTo(27,42);
+    ctx.quadraticCurveTo(0,55,-27,42);
+    ctx.closePath();
+    ctx.fillStyle = beam;
+    ctx.fill();
+    ctx.fillStyle = '#234365';
+    ctx.fillRect(pole-9,-17,18,9);
+    ctx.shadowColor = '#b9f6ff';
+    ctx.shadowBlur = 6;
+    ctx.fillStyle = '#fffde2';
+    for (const lamp of [-6,-1,4]) ctx.fillRect(pole+lamp,-15,3,5);
+    ctx.shadowBlur = 0;
+  }
+  ellipse(ctx, 0, 41, 31, 10, '#fffec24d');
+  ctx.restore();
+}
+
+export function lightClassroom(ctx: Context, x: number, y: number, zoom: number) {
+  if (!sprites.get('classroom')?.image.naturalWidth) return;
+  ctx.save();
+  ctx.translate(x - 30*zoom, y - 30*zoom);
+  ctx.scale(zoom, zoom);
+  ctx.shadowColor = '#ffb52e';
+  ctx.shadowBlur = 5 * zoom;
+  for (const left of [12,26,40]) {
+    for (const top of [left/2+14,left/2+25]) {
+      polygon(ctx, [[left,top],[left+9,top+4.5],[left+9,top+10],[left,top+5.5]], '#ffe686');
+      line(ctx, [[left+4,top+2],[left+4,top+8]], '#ca8847');
+    }
+  }
+  ctx.restore();
+}
+
+export function drawCampusLighting(ctx: Context, w: number, h: number, time: CampusTimeOfDay) {
+  const wash = ctx.createLinearGradient(0,0,w*.2,h);
+  switch (time) {
+    case 'morning': wash.addColorStop(0,'#ffcc5552'); wash.addColorStop(1,'#fff0bd10'); break;
+    case 'afternoon': wash.addColorStop(0,'#479dff22'); wash.addColorStop(1,'#a6eaff04'); break;
+    case 'sunset': wash.addColorStop(0,'#ff873d7a'); wash.addColorStop(1,'#68238359'); break;
+    case 'night': wash.addColorStop(0,'#081440a6'); wash.addColorStop(1,'#13255880'); break;
+  }
+  ctx.save();
+  ctx.fillStyle = wash;
+  ctx.fillRect(0,0,w,h);
+  ctx.restore();
+}
+
+function drawFireworks(ctx: Context, width: number, height: number, time: number) {
+  const colors = ['#ffdc6b', '#ff969f', '#86eeff'];
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 3; i++) {
+    const cycle = time / 3 + i / 3;
+    const t = cycle % 1;
+    const x = width * (.16 + .32*i + .1*noise(i,Math.floor(cycle)));
+    const y = height * (.24 + .11*noise(Math.floor(cycle),i));
+    const size = Math.min(width*.13, height*.17);
+    if (t < .2) {
+      const tail = y + (1-t*5)*size;
+      line(ctx, [[x,tail],[x,tail+8]], colors[i], 2);
+      continue;
+    }
+    const progress = (t-.2)/.8;
+    const radius = size * (1 - (1-progress)**3);
+    ctx.globalAlpha = (1-progress)**1.5;
+    for (let j=0; j<36; j++) {
+      const angle = j * Math.PI / 18;
+      const r = j%2 ? radius : radius*.62;
+      const dx = r*Math.cos(angle), dy = r*Math.sin(angle);
+      const fall = y + size*progress*progress*.7;
+      line(ctx, [[x+dx*.84,fall+dy*.84],[x+dx,fall+dy]], colors[i], 1.6);
+    }
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
+
+const skies: Record<CampusTimeOfDay, [string, string]> = {
+  morning: ['#8ecbdf', '#ffe09f'],
+  afternoon: ['#459eee', '#d5f4ff'],
+  sunset: ['#62428d', '#ff9a60'],
+  night: ['#091631', '#31447a'],
+};
+
 function paintGround(ctx: Context, width: number, height: number, cols: number, rows: number,
-  ox: number, oy: number, zoom: number, weather: WeatherType, grid: boolean) {
-  const p = seasons[weather];
+  ox: number, oy: number, zoom: number, weather: WeatherType, grid: boolean, scene?: CampusScene) {
+  const p = { ...seasons[weather] };
+  if (scene && (weather !== 'rainy' || scene.timeOfDay !== 'afternoon')) {
+    [p.sky, p.air] = skies[scene.timeOfDay];
+  }
+  if (scene?.festival === 'spring_wutong') p.hedgeLight = '#b5e76d';
   // Anchor distant horizon safely above the north corner & rear townhouses
   const safeHorizon = Math.round((oy - 3.6 * 16 * zoom) / 2);
   paintTown(ctx,width,height,p,weather,safeHorizon);
@@ -194,7 +394,8 @@ function paintGround(ctx: Context, width: number, height: number, cols: number, 
     ellipse(ctx,tx+3,ty+1,size*.83,size*.28,'#a6b398');
     line(ctx,[[tx,ty],[tx,ty-size*.94]],'#8b8976',Math.max(2,size*.22));
     line(ctx,[[tx,ty-size*.52],[tx-size*.38,ty-size*.86]],'#8b8976',2);
-    const bright = weather==='snowy' ? '#e6e9da' : flowering ? p.hedgeLight :
+    const bright = scene?.festival === 'spring_wutong' ? p.hedgeLight :
+      weather==='snowy' ? '#e6e9da' : flowering ? p.hedgeLight :
       weather==='autumn' ? '#c4a574' : '#a6ba91';
     for (const [dx,dy,r] of [[-.39,-.92,.64],[.28,-1.06,.67],[-.03,-1.35,.62]]) {
       ellipse(ctx,tx+dx*size,ty+dy*size,r*size,r*size*.82,p.hedge);
@@ -215,7 +416,8 @@ function paintGround(ctx: Context, width: number, height: number, cols: number, 
     polygon(ctx,[iso(x-.06,ridge,peak),iso(a+.06,ridge,peak),iso(a+.06,b+.08,wall),
       iso(x-.06,b+.08,wall)],tile,edge);
     for (const s of [.12,.47]) {
-      polygon(ctx,[iso(x+s,b,5),iso(x+s+.24,b,5),iso(x+s+.24,b,12),iso(x+s,b,12)],'#a0b8b4',edge);
+      polygon(ctx,[iso(x+s,b,5),iso(x+s+.24,b,5),iso(x+s+.24,b,12),iso(x+s,b,12)],
+        scene?.timeOfDay === 'night' ? '#ffd16b' : '#a0b8b4',edge);
       line(ctx,[iso(x+s+.05,b,11),iso(x+s+.18,b,11)],'#d2d9c7');
     }
     polygon(ctx,[iso(a,y+.16),iso(a,y+.42),iso(a,y+.42,10),iso(a,y+.16,10)],'#9b9888',edge);
@@ -290,6 +492,11 @@ function paintGround(ctx: Context, width: number, height: number, cols: number, 
       ctx.fillRect(sx+dx+5,sy+dy-2,2,2); ctx.fillRect(sx+dx+2,sy+dy+1,2,1);
     }
   }
+  // A chalked practice lot on the starter lawn. It occupies no buildable tiles.
+  if (scene?.practiceLot) {
+    const [x, y] = iso(...scene.practiceLot);
+    drawBallpark(ctx, x, y, 1, 1);
+  }
   for (const [dx,dy,count] of [[1,0,cols],[0,1,rows]]) {
     for (let i=0;i<count;i++) {
       const x = dx*i-.18, y = dy*i-.18;
@@ -312,15 +519,28 @@ function paintGround(ctx: Context, width: number, height: number, cols: number, 
   const [gL, gR] = [iso(gxMid - 0.85, rows + 0.72, 24), iso(gxMid + 0.85, rows + 0.72, 24)];
   line(ctx, [gL, gR], '#99342b', 6);
   line(ctx, [[gL[0], gL[1] - 3], [gR[0], gR[1] - 3]], '#facc15', 2);
+  if (scene?.festival === 'national_day') {
+    for (let i = 1; i < cols; i += 2) {
+      const [x, y] = iso(i, rows + .36);
+      line(ctx, [[x,y], [x,y-33]], '#704432', 2);
+      polygon(ctx, [[x,y-33],[x+18,y-25],[x+18,y-15],[x,y-23]], '#ed2827', '#b91c1c');
+      ellipse(ctx, x+4, y-28, 1.5, 1.5, '#ffe088');
+      line(ctx, [[x-6,y-21],[x-6,y-6]], '#ffc73e', 1.5);
+      ellipse(ctx, x-6, y-16, 5, 6, '#c81626');
+      ellipse(ctx, x-6, y-16, 3, 5, '#ff6933');
+      line(ctx, [[x-9,y-22],[x-3,y-22]], '#ffdf54', 2);
+    }
+  }
   ctx.restore();
 }
 
 let groundCache: { key: string; canvas: HTMLCanvasElement } | undefined;
 
 export function drawCampusGround(ctx: Context, width: number, height: number, cols: number, rows: number,
-  originX: number, originY: number, zoom: number, weather: WeatherType, grid: boolean) {
+  originX: number, originY: number, zoom: number, weather: WeatherType, grid: boolean, scene?: CampusScene) {
   const dpr = Math.max(1, Math.min(2, ctx.getTransform?.().a || 1));
-  const key = [width,height,cols,rows,originX,originY,zoom,weather,grid,dpr].join('/');
+  const key = [width,height,cols,rows,originX,originY,zoom,weather,grid,dpr,
+    scene?.timeOfDay,scene?.festival,scene?.tier,scene?.practiceLot].join('/');
   if (groundCache?.key!==key) {
     const canvas = groundCache?.canvas ?? (typeof document==='undefined' ? null : document.createElement('canvas'));
     const pw = Math.max(1, Math.round(width * dpr));
@@ -331,20 +551,31 @@ export function drawCampusGround(ctx: Context, width: number, height: number, co
     }
     const background=canvas?.getContext('2d');
     if (!canvas || !background) {
-      paintGround(ctx,width,height,cols,rows,originX,originY,zoom,weather,grid);
+      paintGround(ctx,width,height,cols,rows,originX,originY,zoom,weather,grid,scene);
       return;
     }
     background.setTransform(dpr, 0, 0, dpr, 0, 0);
     background.clearRect(0, 0, width, height);
-    paintGround(background,width,height,cols,rows,originX,originY,zoom,weather,grid);
+    paintGround(background,width,height,cols,rows,originX,originY,zoom,weather,grid,scene);
     groundCache={key,canvas};
   }
   ctx.drawImage(groundCache.canvas,0,0,width,height);
 }
 
-export function drawSeasonalWeather(ctx: Context, width: number, height: number, weather: WeatherType, time: number) {
+export function drawSeasonalWeather(ctx: Context, width: number, height: number, weather: WeatherType,
+  time: number, scene?: CampusScene) {
+  if (scene?.reducedMotion) return;
   ctx.save();
-  if (weather === 'sunny') {
+  if (scene?.festival === 'summer_fireworks' && (scene.timeOfDay === 'sunset' || scene.timeOfDay === 'night')) {
+    drawFireworks(ctx, width, height, time);
+  }
+  const wutong = scene?.festival === 'spring_wutong';
+  if (scene?.festival === 'winter_snow') weather = 'snowy';
+  if (weather === 'sunny' && !wutong) {
+    if (scene?.timeOfDay === 'night') {
+      ctx.restore();
+      return;
+    }
     // Warm sunlit lens-flare & gentle floating golden motes
     const grad = ctx.createRadialGradient(width * 0.78, height * 0.08, 12, width * 0.78, height * 0.08, width * 0.34);
     grad.addColorStop(0, 'rgba(255, 248, 210, 0.22)');
@@ -363,7 +594,7 @@ export function drawSeasonalWeather(ctx: Context, width: number, height: number,
   }
   const count=Math.min(64, Math.max(16,Math.round(width*height/15000)));
   for (let i=0;i<count;i++) {
-    const rain=weather==='rainy', snow=weather==='snowy';
+    const rain=weather==='rainy' && (!wutong || i%2===0), snow=weather==='snowy';
     const speed=(rain ? 115 : 11)+(i%5)*(rain ? 14 : 2.5);
     const x=((noise(i,48)*(width+24)+time*(rain ? 28 : 10)+Math.sin(time+i)*5)%(width+24))-12;
     const y=((noise(i,52)*(height+24)+time*speed)%(height+24))-12;
@@ -374,7 +605,7 @@ export function drawSeasonalWeather(ctx: Context, width: number, height: number,
     } else {
       const size=2.6+i%2;
       polygon(ctx,[[x-size,y+1],[x,y-size],[x+size,y-1],[x+1,y+1]],
-        weather==='sakura' ? '#f8a8bc' : '#e09648');
+        wutong ? (i%3 ? '#b5ed78' : '#63b868') : weather==='sakura' ? '#f8a8bc' : '#e09648');
     }
   }
   ctx.restore();

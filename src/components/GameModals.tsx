@@ -10,6 +10,8 @@ import {
   RivalSchoolDef,
   TrainingPointType,
 } from '../engine/types';
+import { HEROINES, HEROINE_IDS } from '../data/heroinesV4';
+import { chosenHeroine, evaluateGraduationEndings, legacyManager } from '../engine/romanceEngine';
 import { FACILITIES, FACILITY_MAP } from '../data/facilities';
 import { COMBOS } from '../data/combos';
 import { CONSUMABLES, CONSUMABLE_MAP } from '../data/consumables';
@@ -49,6 +51,7 @@ import { BREAKTHROUGH_MAP } from '../data/breakthroughs';
 import {
   MAX_STAR,
   claimBreakthroughReward,
+  equipmentUpgradeCost,
   forgeUpgradeEquipment,
   getEquipmentMaxStarPerk,
   getEquipmentStars,
@@ -807,7 +810,7 @@ export const RosterModal: React.FC<{
                                 else if (res.error) onNotify?.(res.error);
                               }}
                             >
-                              🔨 锻造升星 (🪨{stars} + ¥{200 * stars})
+                              🔨 锻造升星 (🪨{stars} + ¥{equipmentUpgradeCost(state, stars)})
                             </button>
                           )}
                         </div>
@@ -1429,7 +1432,14 @@ export const GraduationModal: React.FC<{
   };
   onNewGamePlus: (chosenManagerId?: string | null) => void;
   onContinueFreePlay: () => void;
-}> = ({ state, report, onNewGamePlus, onContinueFreePlay }) => {
+  onRomance: () => void;
+  onArchive: () => void;
+  onEpilogue: () => void;
+}> = ({ state, report, onNewGamePlus, onContinueFreePlay, onRomance, onArchive, onEpilogue }) => {
+  const chosen = chosenHeroine(state);
+  const { secret } = evaluateGraduationEndings(state);
+  const hasPersonalStory = HEROINE_IDS.some(id => state.romance[id].unlockedChapters.length > 0);
+  const [legacy, setLegacy] = useState(!hasPersonalStory);
   const maxLvManagers = Object.values(state.managers)
     .filter((m) => m.level >= 5 && MANAGER_MAP[m.id])
     .map((m) => MANAGER_MAP[m.id]);
@@ -1437,7 +1447,7 @@ export const GraduationModal: React.FC<{
   const [selectedMgrId, setSelectedMgrId] = useState<string | null>(
     maxLvManagers[0]?.id ?? report.endingManagerId
   );
-  const mgr = selectedMgrId ? MANAGER_MAP[selectedMgrId] : null;
+  const mgr = !chosen && legacy && selectedMgrId ? MANAGER_MAP[selectedMgrId] : null;
   const mgrLevel = selectedMgrId ? (state.managers[selectedMgrId]?.level ?? 0) : 0;
   const isLv5Confession = Boolean(mgr && mgrLevel >= 5);
   const cgDef = isLv5Confession && mgr ? MEMORIAL_CGS.find((c) => c.managerId === mgr.id) : undefined;
@@ -1511,7 +1521,19 @@ export const GraduationModal: React.FC<{
               <div style={{ fontSize: 12.5 }}>{report.protagonistDestination}</div>
             </div>
 
-            {maxLvManagers.length > 1 && (
+            <div className="item-card">
+              <button className="btn btn-sm btn-pink" onClick={onRomance}>
+                {chosen ? HEROINES[chosen].name + (state.romance[chosen].confessed ? ' · 真爱恋人' : ' · 青春挚友') + ' · 重温' :
+                  '毕业约定 · 选择个人结局'}
+              </button>
+              {chosen && legacyManager[chosen] && <small>继承 · {MANAGER_MAP[legacyManager[chosen]!].heirloomName}</small>}
+              <button className="btn btn-sm btn-light" onClick={onArchive}>荣誉头版 ({state.v4Gameplay.issues.length})</button>
+              {secret && <button className="btn btn-sm btn-gold" onClick={onEpilogue}>隐藏后日谈 · 盛夏全员合照</button>}
+              {!chosen && selectedMgrId && <button className="tab-btn" onClick={() => setLegacy(!legacy)}>
+                {legacy ? '收起' : '查看'}经典经理人结局
+              </button>}
+            </div>
+            {!chosen && legacy && maxLvManagers.length > 1 && (
               <div className="item-card" style={{ gap: 6 }}>
                 <div style={{ fontWeight: 900, color: '#be123c', fontSize: 12.5 }}>
                   💌 多位经理达到 Lv.5 满级！请选择你要赴约的毕业告白对象：
@@ -1630,6 +1652,15 @@ export const SettingsModal: React.FC<{
             >
               30 FPS 省电模式
             </button>
+            <button
+              className={`tab-btn ${settings.voiceEnabled ? 'active' : ''}`}
+              onClick={() => onUpdateSettings({ ...settings, voiceEnabled: !settings.voiceEnabled })}
+            >剧情语音 {settings.voiceEnabled ? '开' : '关'}</button>
+            <button className={`tab-btn ${settings.reducedMotion ? 'active' : ''}`}
+              role="switch" aria-checked={!!settings.reducedMotion}
+              style={{ whiteSpace: 'normal', lineHeight: 1.5 }}
+              onClick={() => onUpdateSettings({ ...settings, reducedMotion: !settings.reducedMotion })}
+            >精简演出模式（关闭高燃动画与粒子） {settings.reducedMotion ? '开' : '关'}</button>
             <button
               className={`tab-btn ${settings.bgmEnabled ? 'active' : ''}`}
               onClick={() => onUpdateSettings({ ...settings, bgmEnabled: !settings.bgmEnabled })}

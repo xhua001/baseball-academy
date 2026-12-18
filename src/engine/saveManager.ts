@@ -14,6 +14,11 @@ import {
   syncPlayerBreakthroughProgress,
 } from './depthProgressionEngine';
 
+import { createInitialManagers } from './managerEngine';
+import { initialFreeDateState, migrateRomanceFromManagers, refreshMonthlyFreeDateActions } from './romanceEngine';
+
+import { hydrateV4GameplayState } from './v4GameplayEngine';
+
 const SAVE_KEY_PREFIX = 'baseball_academy_save_v1_';
 const NG_PLUS_KEY = 'baseball_academy_ngplus_v1';
 const SETTINGS_KEY = 'baseball_academy_settings_v1';
@@ -52,6 +57,24 @@ export function loadGameFromSlot(slotId: SaveSlotId): GameState | null {
     const parsed = JSON.parse(raw);
     if (!parsed?.state) return null;
     const state = parsed.state as GameState;
+    if (!Array.isArray(state.roster)) return null;
+    const defaults = createInitialManagers();
+    const managers = { ...defaults, ...state.managers };
+    for (const id of Object.keys(defaults)) {
+      managers[id] = { ...defaults[id], ...state.managers?.[id] };
+    }
+    state.managers = managers;
+    if (!managers[state.activeManagerId]) state.activeManagerId = 'xiaoxia';
+    state.romance = migrateRomanceFromManagers(managers, state.romance);
+    const free = state.freeDateState;
+    state.freeDateState = {
+      ...initialFreeDateState(state.year, state.month),
+      ...free,
+      actionsLeftThisMonth: free?.actionsLeftThisMonth === 0 ? 0 : 1,
+      history: Array.isArray(free?.history) ? free.history : [],
+    };
+    state.freeDateState = refreshMonthlyFreeDateActions(state).freeDateState;
+    state.version = 4;
     if (!Array.isArray(state.scheduledMatches)) {
       state.scheduledMatches = [];
     }
@@ -124,9 +147,6 @@ export function loadGameFromSlot(slotId: SaveSlotId): GameState | null {
     if (!Array.isArray(state.newsTicker)) {
       state.newsTicker = [];
     }
-    if (!Array.isArray(state.roster)) {
-      state.roster = [];
-    }
     if (state.activeBracket && state.activeBracket.bracketSize !== 32) {
       state.activeBracket = null;
     }
@@ -137,6 +157,7 @@ export function loadGameFromSlot(slotId: SaveSlotId): GameState | null {
       state.negotiationBonusClaimedIds = [];
     }
     state.storyState = migrateStoryState(state);
+    state.v4Gameplay = hydrateV4GameplayState(state).v4Gameplay;
     const mixedRoster = state.roster.some((player) => player.gender !== 'male');
     assignRosterArtwork(state.roster);
     if (mixedRoster) {

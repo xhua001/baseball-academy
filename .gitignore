@@ -38,3 +38,4 @@ scripts/video/assets_captured/
 scripts/video/audio_out/
 scripts/video/qa_frames/
 releases/**/*.mp4
+raw_gpt_assets/
