@@ -1,3 +1,4 @@
+import { RivalBadge } from './RivalBadge';
 import { useEffect, useRef, useState } from 'react';
 import { DERBY_PITCHES, HOME_ID, MVP_SCORE } from '../data/leagueRankings';
 import { RIVAL_CHARACTERS } from '../data/storyline';
@@ -46,7 +47,7 @@ function Rankings({ state, onChange }: GameProps) {
       <p>每学年一次，9 月刷新。全员经验 +{100 + perk.percent}，陆昭宁羁绊 +1、心动 +12。</p>
       <div className="league-rivals">
         {RIVAL_CHARACTERS.map(r => <button key={r.id} aria-pressed={r.id === rival.id} onClick={() => selectRival(r)}>
-          <b>{r.name} · {duoBonds[r.id] ?? 0}/100</b>
+          <b>{r.name} · {duoBonds[r.id] ?? 0}/100</b><RivalBadge mode="camp" />
           {CAMP_DRILLS[r.id].label}
         </button>)}
       </div>

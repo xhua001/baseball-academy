@@ -1,0 +1,116 @@
+.exp-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  color: #16334a;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.exp-panel small { font-size: 12px; }
+.exp-map, .exp-roster {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.exp-map button, .exp-roster button, .exp-panel select {
+  background: #fff;
+  color: #173c53;
+  border-radius: 10px;
+  border: 1px solid #96adb5;
+  font: inherit;
+  padding: 5px 9px;
+  text-align: left;
+  cursor: pointer;
+}
+.exp-map button { display: grid; align-content: start; gap: 2px; }
+.exp-panel button[aria-pressed="true"] {
+  color: #035649;
+  background: #ddf8ec;
+  border-color: #037d69;
+  box-shadow: inset 0 0 0 1.5px #037d69;
+}
+.exp-panel button:disabled { background: #edf0ee; color: #586172; cursor: default; opacity: 1; }
+.exp-panel progress { accent-color: #06816c; height: 10px; width: 100%; }
+.exp-rewards, .exp-summary strong {
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: #713f12;
+  background: #fef0c0;
+  font-weight: 700;
+}
+.exp-tools, .exp-bag, .exp-roster button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.exp-roster {
+  max-height: 148px;
+  overflow-y: auto;
+  grid-template-columns: repeat(auto-fit, minmax(min(142px, 100%), 1fr));
+}
+.exp-roster button { padding: 5px 8px; font-weight: 700; }
+.exp-tools progress { flex: 1 1 120px; height: 14px; }
+.exp-tools select { max-width: min(225px, 50vw); }
+.exp-bag { justify-content: start; }
+.exp-bag > span { font-weight: 700; padding: 3px 8px; border-radius: 8px; background: #dbeafe; }
+.exp-bag .exp-gear { background: #fff0c2; color: #71430e; }
+.exp-summary h3 { margin: 0; }
+.exp-stage {
+  position: relative;
+  min-height: 136px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: radial-gradient(circle at 82% 35%, #fffad8 0 13px, transparent 14px),
+    linear-gradient(var(--sky) 0%, #ffffffa8 64%, transparent 65%),
+    linear-gradient(var(--land) 84%, #ad813d 85% 88%, #f4d998 89%);
+}
+.exp-zone-1 { --sky: #92d9ff; --land: #86cbb6; }
+.exp-zone-2 { --sky: #e2f8a8; --land: #90b960; }
+.exp-zone-3 { --sky: #99c7ff; --land: #67bfda; }
+.exp-zone-4 { --sky: #ffbe94; --land: #959fc0; }
+.exp-zone-5 { --sky: #70dede; --land: #32bbb9; }
+.exp-zone-6 { --sky: #b7b6ff; --land: #ebfaff; }
+.exp-stage > b { display: block; padding: 4px 10px; font-size: 14px; }
+.exp-route {
+  display: flex;
+  justify-content: space-between;
+  gap: 1px;
+  background: #fbffff90;
+  font-size: 11px;
+  font-weight: 800;
+}
+.exp-route span { padding: 2px; text-align: center; flex: 1; }
+.exp-route .visited { color: white; background: #037563; }
+.exp-scenery { white-space: nowrap; font-size: 25px; letter-spacing: .18em; opacity: .76; }
+.exp-team {
+  position: absolute;
+  bottom: 10px;
+  display: flex;
+  align-items: end;
+  transition: transform .65s linear, left .65s linear;
+}
+.exp-team .player-campus-look figcaption { display: none; }
+.exp-team canvas, .exp-portrait { box-shadow: 0 3px 3px #193c3755; }
+.exp-portrait { width: 40px; height: 42px; background: #ffebb0; border-radius: 10px; overflow: hidden; }
+.exp-portrait .vn-art > * { object-fit: cover; object-position: center top; }
+.exp-team.moving > span { animation: exp-hop .4s ease-in-out alternate infinite; }
+@keyframes exp-hop { to { transform: translateY(-7px); } }
+@media (max-width: 600px) {
+  .exp-map { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .exp-map button { padding: 4px; font-size: 12px; }
+  .exp-team > span + span { margin-left: -4px; }
+}
+@media (max-height: 490px) and (orientation: landscape) {
+  .exp-active { gap: 5px; font-size: 12px; line-height: 1.35; }
+  .exp-stage { min-height: 106px; }
+  .exp-stage > b { font-size: 12px; padding-block: 2px; }
+  .exp-team { bottom: 6px; }
+  .exp-tools .btn { min-height: 34px; padding-block: 4px; }
+  .exp-roster { max-height: 112px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .exp-team { transition: none; }
+  .exp-team.moving > span { animation: none; }
+}

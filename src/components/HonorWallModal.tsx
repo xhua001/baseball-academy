@@ -1,0 +1,90 @@
+import { useState } from 'react';
+import { CUPS, getHonorWall, totalHonors, type CupId } from '../engine/honorWallStore';
+import { AWARDS, isGrandSlam, isHomeAward } from '../engine/awardsEngine';
+import type { GameState } from '../engine/types';
+import { EXPEDITIONS } from '../data/expeditions';
+import { EQUIPMENTS } from '../data/traits';
+import './honors.css';
+
+interface Props { state?: GameState; inherited?: string[]; onClose: () => void }
+const exhibits = ['冠军奖杯', '年度大赏', '探险与传家宝'];
+
+export function HonorWallModal({ state, inherited, onClose }: Props) {
+  const [tab, setTab] = useState(0);
+  const wall = getHonorWall(state, inherited);
+  const runs = [...new Set(wall.awards.map(a => a.run))].reverse();
+  return <div className="modal-backdrop honors-backdrop" onClick={onClose}>
+    <section className="modal-panel honors-panel" role="dialog" aria-modal="true" aria-label="学院荣誉墙" onClick={e => e.stopPropagation()}>
+      <header>
+        <h2>🏛️ 学院荣誉墙 · {totalHonors(wall)}</h2>
+        <button className="btn btn-sm" onClick={onClose}>关闭</button>
+      </header>
+      <nav aria-label="荣誉展区">
+        {exhibits.map((label, i) =>
+          <button key={label} aria-pressed={tab === i} onClick={() => setTab(i)}>{label}</button>)}
+      </nav>
+      <div className="modal-body" key={tab}>
+        {tab === 0 && <>
+          <div className="honors-shelf">
+            {(Object.keys(CUPS) as CupId[]).map(id => {
+              const wins = wall.cups.filter(c => c.id === id);
+              const recent = wins.at(-1);
+              return <article className={recent ? 'lit' : ''} key={id}>
+                <div className="honors-cup">🏆</div>
+                <strong>{CUPS[id]}</strong>
+                <small>{recent ? `夺冠 ${wins.length} 次 · 最近第 ${recent.year} 学年` : '尚未夺冠'}</small>
+              </article>;
+            })}
+          </div>
+          <p>全明星本垒打大赛中当选全明星 MVP 即可点亮奖杯。</p>
+        </>}
+        {tab === 1 && (runs.length ? runs.map((run, idx) => {
+          const records = wall.awards.filter(a => a.run === run);
+          return <section key={run}>
+            <h3>{records[0].school} · 第 {runs.length - idx} 段校史</h3>
+            {[1, 2, 3].map(year => {
+              const yearAwards = records.filter(a => a.year === year);
+              return yearAwards.length ? <div key={year} className="honors-year">
+                <h4>第 {year} 届</h4>
+                {yearAwards.map(a => {
+                  const slam = isHomeAward(a) && isGrandSlam({ awards: records.filter(b => b.playerId === a.playerId) });
+                  return <div key={a.id} className="honors-row">
+                    <b>{AWARDS[a.id].label}</b>
+                    <span>{a.name}{slam && <strong> · 传奇满贯状元</strong>}
+                      {a.rivalId && <small className="honors-rival">⚔️ 一生之敌 · 不可挖角</small>}</span>
+                    <span>{a.score} 分</span>
+                    <span>{a.data}</span>
+                  </div>;
+                })}
+              </div> : null;
+            })}
+          </section>;
+        }) : <p>每学年八月末揭晓五项年度大奖，获奖名单将永久陈列于此。</p>)}
+        {tab === 2 && <>
+          <h3>野外探险 · 历史最高探索度</h3>
+          <div className="honors-shelf">
+            {EXPEDITIONS.map(area => {
+              const progress = wall.progress[area.id] ?? 0;
+              return <article className={progress === 100 ? 'lit' : ''} key={area.id}>
+                <b>{area.icon} {area.name}</b>
+                <small>{progress === 100 && '🥇 制霸 '}{progress}%</small>
+              </article>;
+            })}
+          </div>
+          <h3>传奇传家宝</h3>
+          <div className="honors-shelf">
+            {EQUIPMENTS.filter(e => e.legendarySkill).map(e => {
+              const lit = wall.heirlooms.includes(e.id);
+              return <article className={lit ? 'lit' : ''} key={e.id}>
+                <b>{e.name}</b><small>{lit ? '🌟' : '🔒'} {e.legendarySkill}</small>
+              </article>;
+            })}
+          </div>
+          <h3>校史个人生涯纪录</h3>
+          <p>本垒打　{wall.hr ? wall.hr.name + ' · ' + wall.hr.score + ' 支' : '待刷新'}</p>
+          <p>三振　{wall.strikeouts ? wall.strikeouts.name + ' · ' + wall.strikeouts.score + ' 次' : '待刷新'}</p>
+        </>}
+      </div>
+    </section>
+  </div>;
+}

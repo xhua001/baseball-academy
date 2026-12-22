@@ -1,3 +1,4 @@
+import { RivalBadge } from './RivalBadge';
 import React, { useEffect } from 'react';
 import { Player, RivalCharacterDef } from '../engine/types';
 import { PlayerAvatar } from '../renderer/animeArt';
@@ -59,7 +60,7 @@ export const RivalFaceOffOverlay: React.FC<RivalFaceOffOverlayProps> = ({
             >
               <img src={rivalImg} alt={rival.name} draggable={false} />
             </span>
-            <div className="rival-faceoff-name">{rival.name}</div>
+            <div className="rival-faceoff-name">{rival.name}</div><RivalBadge />
             <div className="rival-faceoff-sub">
               {rival.schoolName} · {rival.epithet}
             </div>

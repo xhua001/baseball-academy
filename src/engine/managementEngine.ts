@@ -96,6 +96,10 @@ export function cancelSponsor(
   return { ok: true };
 }
 
+export function sponsorshipMultiplier(state: GameState) {
+  return state.roster.some(p => p.equipmentIds.includes('heirloom_yuzhi')) ? 1.25 : 1;
+}
+
 export function computeMonthlySponsorSummary(state: GameState): {
   monthlyFunds: number;
   points: Record<TrainingPointType, number>;
@@ -132,7 +136,7 @@ export function computeMonthlySponsorSummary(state: GameState): {
   }
 
   return {
-    monthlyFunds,
+    monthlyFunds: Math.round(monthlyFunds * sponsorshipMultiplier(state)),
     points,
     fatigueRelief,
     studyBonus,
@@ -155,7 +159,7 @@ export function addSponsorSatisfaction(
     while (st.satisfaction >= 100 && st.level < 3) {
       st.satisfaction -= 100;
       st.level = (st.level + 1) as 2 | 3;
-      const bonusFunds = Math.round(def.baseMonthlyFunds * 1.5);
+      const bonusFunds = Math.round(def.baseMonthlyFunds * 1.5 * sponsorshipMultiplier(state));
       state.funds += bonusFunds;
       leveledUp.push({ name: def.name, level: st.level, bonusFunds });
       state.newsTicker.unshift(

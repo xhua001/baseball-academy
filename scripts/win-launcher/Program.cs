@@ -46,7 +46,7 @@ namespace BaseballAcademyLauncher
                 }
             }
 
-            InitLog();
+            if (!smokeTest) InitLog();
             Log("Launcher starting. smokeTest=" + smokeTest);
 
             bool createdNew;

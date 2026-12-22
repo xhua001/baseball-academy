@@ -4,6 +4,8 @@ export const RIVAL_CHARACTERS: RivalCharacterDef[] = [
   {
     id: 'r01_amagi',
     code: 'R01',
+    isLifelongRival: true,
+    recruitable: false,
     name: '沈凌云',
     epithet: '帝王豪速球',
     schoolId: 'summer_emperor',
@@ -26,6 +28,8 @@ export const RIVAL_CHARACTERS: RivalCharacterDef[] = [
   {
     id: 'r02_shiratori',
     code: 'R02',
+    isLifelongRival: true,
+    recruitable: false,
     name: '顾清寒',
     epithet: '冰原魔球',
     schoolId: 'spring_king',
@@ -48,6 +52,8 @@ export const RIVAL_CHARACTERS: RivalCharacterDef[] = [
   {
     id: 'r03_kurosawa',
     code: 'R03',
+    isLifelongRival: true,
+    recruitable: false,
     name: '秦烈阳',
     epithet: '宿命青梅',
     schoolId: 'summer_dragon',
@@ -70,6 +76,8 @@ export const RIVAL_CHARACTERS: RivalCharacterDef[] = [
   {
     id: 'r04_mikage',
     code: 'R04',
+    isLifelongRival: true,
+    recruitable: false,
     name: '谢知行',
     epithet: '球场棋手',
     schoolId: 'west_academy',

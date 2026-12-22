@@ -1,8 +1,9 @@
 import { GameState, Player, RivalSchoolDef } from './types';
 import { SPONSORS } from '../data/sponsors';
 import { RIVAL_CHARACTERS, RIVAL_CHARACTER_MAP } from '../data/storyline';
-import { MAX_ACTIVITIES_PER_MONTH, signSponsor } from './managementEngine';
+import { MAX_ACTIVITIES_PER_MONTH, signSponsor, sponsorshipMultiplier } from './managementEngine';
 import { getEffectiveStats } from './protagonist';
+import { isGrandSlam } from './awardsEngine';
 
 export function getMonthKey(state: GameState): string {
   return `Y${state.year}M${state.month}`;
@@ -75,7 +76,7 @@ export function playNegotiationCard(
     const alreadyClaimedBonus = state.negotiationBonusClaimedIds.includes(next.sponsorId);
     const bonus = alreadyClaimedBonus
       ? 0
-      : Math.round(next.baseMonthlyFunds * gradeFactor * next.bonusMultiplier);
+      : Math.round(next.baseMonthlyFunds * gradeFactor * next.bonusMultiplier * sponsorshipMultiplier(state));
     const res = signSponsor(state, next.sponsorId);
     if (res.ok) {
       if (bonus > 0) {
@@ -417,8 +418,8 @@ export interface U18DreamTeamBonus {
 }
 
 export function computeDreamTeamBonus(selectedRivalIds: string[]): U18DreamTeamBonus {
-  const valid = selectedRivalIds
-    .filter((id) => id in RIVAL_CHARACTER_MAP)
+  const valid = [...new Set(selectedRivalIds)]
+    .filter((id) => Object.hasOwn(RIVAL_CHARACTER_MAP, id))
     .slice(0, 3);
   const synergyNames: string[] = [];
   if (valid.includes('r01_amagi')) synergyNames.push('⚡ 沈凌云 · 161km 国家队双王牌压制（投球+12）');
@@ -551,18 +552,18 @@ export function generateProDraftReport(
         p.position === 'P'
           ? (s.velocity - 55) + s.control + s.breaking + s.stamina + Math.round((s.power + s.contact) * 0.35)
           : s.power + s.contact + s.speed + s.defense + s.arm;
-      return { p, score };
+      return { p, score: score + 35 * (p.awards?.length ?? 0) };
     })
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => Number(isGrandSlam(b.p)) - Number(isGrandSlam(a.p)) || b.score - a.score)
     .slice(0, 4);
 
   return ranked.map(({ p, score }, idx) => {
-    if (score >= 420 || p.isEasterEggSSR) {
+    if (isGrandSlam(p) || score >= 420 || p.isEasterEggSSR) {
       return {
         playerName: p.name,
         position: p.position,
         destination: '海外顶级职业棒球大联盟（MLB / 日职特邀）',
-        pickLabel: idx === 0 ? '🏆 第一轮状元签！' : '🌟 第一轮首轮指名',
+        pickLabel: isGrandSlam(p) ? '👑 传奇满贯状元' : idx === 0 ? '🏆 第一轮状元签！' : '🌟 第一轮首轮指名',
       };
     }
     if (score >= 340) {

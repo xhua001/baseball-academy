@@ -1,3 +1,4 @@
+import { RivalBadge } from './RivalBadge';
 import React, { useMemo, useState } from 'react';
 import {
   GameState,
@@ -303,7 +304,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
                     >
                       <b>
                         {isDefeated ? '🏆 ' : ''}
-                        {r.name} <small style={{ color: '#64748b' }}>({r.region})</small>
+                        {r.name} <small style={{ color: '#64748b' }}>({r.region})</small> <RivalBadge school={r.id} />
                       </b>
                       <span>
                         战力{r.teamRating} · {r.aceVelocity}km · ¥{r.rewardFunds} · {ptSummary}

@@ -14,7 +14,7 @@ export interface CampusScene {
 }
 
 export function facilityArtUrl(id: string) {
-  return `${import.meta.env.BASE_URL}assets/academy/facilities/${id}.png`;
+  return `${import.meta.env.BASE_URL}assets/academy/facilities/${id}.${id === 'honor_wall' ? 'svg' : 'png'}`;
 }
 
 const sprites = new Map<string, { image: HTMLImageElement; anchor: number[] }>();

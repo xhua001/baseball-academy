@@ -1,3 +1,4 @@
+import { RivalBadge } from './RivalBadge';
 import React, { useMemo, useRef, useState } from 'react';
 import { GameState } from '../engine/types';
 import { getTeamRating } from '../engine/protagonist';
@@ -175,7 +176,7 @@ export const WorldCupDreamTeamModal: React.FC<Props> = ({
                         alt={r.name}
                         style={{ width: 76, height: 76, borderRadius: 12, objectFit: 'cover' }}
                       />
-                      <div style={{ fontWeight: 900, fontSize: 14 }}>{r.name}</div>
+                      <div style={{ fontWeight: 900, fontSize: 14 }}>{r.name}</div><RivalBadge mode="u18" />
                       <div style={{ fontSize: 11, color: '#475569' }}>{r.schoolName}</div>
                       <div style={{ fontSize: 11, fontWeight: 800, color: r.accentColor }}>
                         {r.positionLabel}

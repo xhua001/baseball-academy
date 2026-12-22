@@ -1,3 +1,4 @@
+import { RivalBadge } from './RivalBadge';
 import React, { useState } from 'react';
 import {
   FacilityCategory,
@@ -11,19 +12,23 @@ import {
   TrainingPointType,
 } from '../engine/types';
 import { HEROINES, HEROINE_IDS } from '../data/heroinesV4';
-import { chosenHeroine, evaluateGraduationEndings, legacyManager } from '../engine/romanceEngine';
+import { chosenHeroine, evaluateGraduationEndings } from '../engine/romanceEngine';
 import { FACILITIES, FACILITY_MAP } from '../data/facilities';
 import { COMBOS } from '../data/combos';
 import { CONSUMABLES, CONSUMABLE_MAP } from '../data/consumables';
 import { MANAGERS, MANAGER_GIFTS, MANAGER_MAP } from '../data/managers';
 import { PRACTICE_RIVAL_COUNT, RIVAL_SCHOOLS } from '../data/rivals';
-import { EQUIPMENTS, TRAINING_PRESETS, TRAITS } from '../data/traits';
+import { AwardBadges } from './AnnualAwardsModal';
+import { EquipmentPanel } from './EquipmentPanel';
+import { EQUIPMENTS, HEIRLOOM_BY_HEROINE, TRAINING_PRESETS, TRAITS } from '../data/traits';
 import {
   MEMORIAL_CGS,
   generateProDraftReport,
   unlockMemorialCg,
 } from '../engine/v3MinigamesEngine';
-import { getFacilityComboOpportunities } from '../engine/campusEngine';
+import { COMBO_MAP } from '../data/combos';
+import { facilityArtUrl } from '../renderer/campusArt';
+import { findOptimalFacilityPlacement, getFacilityComboOpportunities } from '../engine/campusEngine';
 import {
   MAX_PLAYER_LEVEL,
   allocateGrowthPoint,
@@ -51,10 +56,6 @@ import { BREAKTHROUGH_MAP } from '../data/breakthroughs';
 import {
   MAX_STAR,
   claimBreakthroughReward,
-  equipmentUpgradeCost,
-  forgeUpgradeEquipment,
-  getEquipmentMaxStarPerk,
-  getEquipmentStars,
   getTraitStars,
   learnOrUpgradePitch,
   syncPlayerBreakthroughProgress,
@@ -71,14 +72,22 @@ import {
 /* ===================== 1. BUILD MODAL ===================== */
 export const BuildModal: React.FC<{
   state: GameState;
-  onSelectBuild: (defId: string) => void;
+  onSelectBuild: (defId: string, auto: boolean) => void;
   onExpandCampus: () => void;
   onClose: () => void;
 }> = ({ state, onSelectBuild, onExpandCampus, onClose }) => {
   const [cat, setCat] = useState<FacilityCategory>('training');
+  const [auto, setAuto] = useState(true);
   const priorityOrder = { ready: 0, synergy: 1, none: 2 } as const;
   const list = FACILITIES.filter((f) => f.category === cat)
-    .map((f) => ({ f, opp: getFacilityComboOpportunities(state, f.id) }))
+    .map(f => {
+      const spot = findOptimalFacilityPlacement(state, f.id);
+      const potential = getFacilityComboOpportunities(state, f.id);
+      const opp = spot?.comboIds.length
+        ? { priority: 'ready' as const, comboNames: spot.comboIds.map(id => COMBO_MAP[id].name) }
+        : { ...potential, priority: potential.priority === 'none' ? 'none' as const : 'synergy' as const };
+      return { f, spot, opp };
+    })
     .sort((a, b) => priorityOrder[a.opp.priority] - priorityOrder[b.opp.priority]);
   const expandCost = state.campusTier === 1 ? 1500 : 2800;
   const expandRep = state.campusTier === 1 ? 35 : 85;
@@ -105,10 +114,15 @@ export const BuildModal: React.FC<{
         </div>
         <div className="modal-body">
           <div className="tab-row">
+            {['🤖 智能自动摆放（推荐）', '✋ 手动指定位置'].map((label, i) =>
+              <button className={'tab-btn ' + (auto === !i ? 'active' : '')} key={label}
+                aria-pressed={auto === !i} onClick={() => setAuto(!i)}>{label}</button>)}
+          </div>
+          <div className="tab-row">
             {(
               [
                 ['training', '⚾ 棒球训练 (10)'],
-                ['study', '🏫 学习与生活 (8)'],
+                ['study', '🏫 学习与生活 (9)'],
                 ['commercial', '🍜 商业与人气 (5)'],
                 ['decor', '🌸 环境装饰 (5)'],
               ] as const
@@ -123,7 +137,7 @@ export const BuildModal: React.FC<{
             ))}
           </div>
           <div className="grid-cards">
-            {list.map(({ f, opp }) => {
+            {list.map(({ f, opp, spot }) => {
               const locked = state.reputation < f.unlockReputation;
               const poor = state.funds < f.cost;
               const comboCls =
@@ -141,15 +155,15 @@ export const BuildModal: React.FC<{
                   {opp.priority !== 'none' && (
                     <div className="build-combo-banner">
                       <span className="build-combo-pill">
-                        {opp.priority === 'ready' ? '✨ 建即触发相性！' : '🔗 相性联动'}
+                        {opp.priority === 'ready' ? '🔥 立即可成相性' : '🔗 相性联动'}
                       </span>
                       <span className="build-combo-names">
-                        {opp.comboNames.slice(0, 2).map((n) => `【${n}】`).join('')}
+                        {opp.comboNames.map((n) => `【${n}】`).join('')}
                       </span>
                     </div>
                   )}
                   <div className="facility-plate">
-                    <img src={`${import.meta.env.BASE_URL}assets/academy/facilities/${f.id}.png`} alt="" />
+                    <img src={facilityArtUrl(f.id)} alt="" />
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800 }}>
                     <span>
@@ -162,17 +176,20 @@ export const BuildModal: React.FC<{
                     占地 {f.width}×{f.height} · 维持费 ¥{f.upkeep}/月
                     {f.incomePerMonth > 0 ? ` · 创收 +¥${f.incomePerMonth}` : ''}
                   </div>
+                  <small style={{ color: '#854d0e' }}>{spot
+                    ? `推荐 · ${spot.zone} (${spot.gx + 1}, ${spot.gy + 1})`
+                    : '校园空地不足，可拆除或搬迁腾出空间'}</small>
                   <button
                     className={`btn btn-sm ${opp.priority === 'ready' ? 'btn-gold' : 'btn-primary'}`}
-                    disabled={locked || poor}
-                    onClick={() => onSelectBuild(f.id)}
+                    disabled={locked || poor || !spot}
+                    onClick={() => onSelectBuild(f.id, auto)}
                   >
                     {locked
                       ? `🔒 需声望 ${f.unlockReputation}`
                       : poor
                         ? '资金不足'
-                        : opp.priority === 'ready'
-                          ? '✨ 优先建造并触发相性'
+                        : auto
+                          ? `购买并自动建造 ¥${f.cost}`
                           : '选择并放置到校园'}
                   </button>
                 </div>
@@ -248,7 +265,6 @@ export const RosterModal: React.FC<{
   onReturnStartMatch?: () => void;
   onTrain: (playerId: string, ptType: TrainingPointType) => void;
   onChangePreset: (presetId: GameState['trainingPreset']) => void;
-  onBuyEquip: (playerId: string, eqId: string) => void;
   onLearnTrait: (playerId: string, traitId: string) => void;
   onUpdateRoster?: () => void;
   onNotify?: (msg: string) => void;
@@ -261,7 +277,6 @@ export const RosterModal: React.FC<{
   onReturnStartMatch,
   onTrain,
   onChangePreset,
-  onBuyEquip,
   onLearnTrait,
   onUpdateRoster,
   onNotify,
@@ -274,7 +289,7 @@ export const RosterModal: React.FC<{
   const [subTab, setSubTab] = useState<'train' | 'food' | 'equip' | 'trait' | 'pitches' | 'breakthrough'>('train');
   const player = state.roster.find((p) => p.id === selectedId) || state.roster[0];
 
-  const eff = player ? getEffectiveStats(player) : null;
+  const eff = player ? getEffectiveStats(player, state.equipmentStars) : null;
   const adviceMap = player ? getTrainingRecommendations(player) : null;
   const recTraits = player ? getRecommendedTraits(player) : {};
 
@@ -389,7 +404,7 @@ export const RosterModal: React.FC<{
                       {p.name}
                     </span>
                     <span className={`badge badge-${p.rarity.toLowerCase()}`}>
-                      {p.rarity} · {getPlayerOverall(p)}
+                      {p.rarity} · {getPlayerOverall(p, state.equipmentStars)}
                     </span>
                   </div>
                   <div style={{ fontSize: 11, color: '#475569' }}>
@@ -423,7 +438,7 @@ export const RosterModal: React.FC<{
                 />
                 <div className="roster-player-stats" style={{ flex: 1 }}>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 17, fontWeight: 900 }}>{player.name}</span>
+                    <span style={{ fontSize: 17, fontWeight: 900 }}>{player.name}</span><AwardBadges player={player} />
                     <span className={`badge badge-${player.rarity.toLowerCase()}`}>{player.rarity}</span>
                     <span className="badge" style={{ background: '#0f2942', color: '#fde047' }}>
                       Lv.{player.level ?? 1}
@@ -742,82 +757,7 @@ export const RosterModal: React.FC<{
               )}
 
               {subTab === 'equip' && (
-                <div className="grid-cards">
-                  {EQUIPMENTS.filter((e) => e.cost > 0 || state.inventoryEquipment.includes(e.id)).map((eq) => {
-                    const equipped = player.equipmentIds.includes(eq.id);
-                    const owned = state.inventoryEquipment.includes(eq.id);
-                    const stars = getEquipmentStars(state, eq.id);
-                    const isMax = stars >= MAX_STAR;
-                    const perk = getEquipmentMaxStarPerk(eq.id);
-                    return (
-                      <div key={eq.id} className={`item-card ${isMax ? 'ssr' : ''}`}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800 }}>
-                          <span>
-                            {eq.name}{' '}
-                            {stars > 0 && (
-                              <span style={{ color: '#d97706', fontSize: 11 }}>
-                                {'★'.repeat(stars)}
-                                {'☆'.repeat(MAX_STAR - stars)}
-                              </span>
-                            )}
-                          </span>
-                          <span style={{ color: '#d97706' }}>{eq.cost > 0 ? `¥${eq.cost}` : '传家宝'}</span>
-                        </div>
-                        <div style={{ fontSize: 11, color: '#475569' }}>{eq.description}</div>
-                        {isMax && (
-                          <div style={{ fontSize: 10.5, color: '#b45309', fontWeight: 800 }}>
-                            ✨ {perk.label}
-                          </div>
-                        )}
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                          <button
-                            className="btn btn-sm btn-green"
-                            disabled={
-                              (equipped && (isMax || eq.cost <= 0 || state.funds < eq.cost)) ||
-                              (!owned && state.funds < eq.cost)
-                            }
-                            onClick={() => onBuyEquip(player.id, eq.id)}
-                          >
-                            {!owned
-                              ? '购买并装备'
-                              : !equipped
-                                ? '免费装备'
-                                : isMax
-                                  ? '已满 ★5'
-                                  : eq.cost <= 0
-                                    ? '已装备传承'
-                                    : `购买叠星→★${stars + 1}`}
-                          </button>
-                          {equipped && (
-                            <button
-                              className="btn btn-sm btn-light"
-                              onClick={() => {
-                                player.equipmentIds = player.equipmentIds.filter((id) => id !== eq.id);
-                                onUpdateRoster?.();
-                                onNotify?.(`已为 ${player.name} 卸下【${eq.name}】。`);
-                              }}
-                            >
-                              卸下
-                            </button>
-                          )}
-                          {owned && !isMax && (
-                            <button
-                              className="btn btn-sm btn-gold"
-                              onClick={() => {
-                                const res = forgeUpgradeEquipment(state, eq.id);
-                                onUpdateRoster?.();
-                                if (res.summary) onNotify?.(res.summary);
-                                else if (res.error) onNotify?.(res.error);
-                              }}
-                            >
-                              🔨 锻造升星 (🪨{stars} + ¥{equipmentUpgradeCost(state, stars)})
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <EquipmentPanel key={player.id} state={state} player={player} onUpdate={onUpdateRoster} onNotify={onNotify} />
               )}
 
               {subTab === 'trait' && (
@@ -1208,7 +1148,7 @@ export const MatchSelectModal: React.FC<{
                       {koshienNext && (
                         <div style={{ fontSize: 12, color: '#78350f' }}>
                           下一战：{koshienNext.rival.name}（战力 {koshienNext.rival.teamRating} · 王牌{' '}
-                          {koshienNext.rival.aceName} {koshienNext.rival.aceVelocity}km/h）
+                          {koshienNext.rival.aceName} {koshienNext.rival.aceVelocity}km/h）<RivalBadge school={koshienNext.rival.id} />
                         </div>
                       )}
                     </div>
@@ -1238,7 +1178,7 @@ export const MatchSelectModal: React.FC<{
                         {tour.title} · 对手：{tour.rival.name}
                       </div>
                       <div style={{ fontSize: 12, color: '#78350f' }}>
-                        {tour.rival.style} · 王牌 {tour.rival.aceName} ({tour.rival.aceVelocity}km/h) · 综合战力{' '}
+                        {tour.rival.style} · 王牌 {tour.rival.aceName} ({tour.rival.aceVelocity}km/h) <RivalBadge school={tour.rival.id} /> · 综合战力{' '}
                         {tour.rival.teamRating} · 冠军奖金 ¥{tour.rival.rewardFunds}
                       </div>
                     </div>
@@ -1310,7 +1250,7 @@ export const MatchSelectModal: React.FC<{
                           <span className="badge badge-r">{r.region.split('·')[0].trim()}</span>
                         </div>
                         <div style={{ fontSize: 11, color: '#475569' }}>
-                          {r.style} · 战力 {r.teamRating} · 王牌 {r.aceName} ({r.aceVelocity}km/h)
+                          {r.style} · 战力 {r.teamRating} · 王牌 {r.aceName} ({r.aceVelocity}km/h) <RivalBadge school={r.id} />
                         </div>
                         <div style={{ fontSize: 11, color: '#15803d', fontWeight: 700 }}>
                           奖金 ¥{r.rewardFunds} · 声望 +{r.rewardReputation}
@@ -1445,7 +1385,7 @@ export const GraduationModal: React.FC<{
     .map((m) => MANAGER_MAP[m.id]);
 
   const [selectedMgrId, setSelectedMgrId] = useState<string | null>(
-    maxLvManagers[0]?.id ?? report.endingManagerId
+    maxLvManagers[0]?.id ?? null
   );
   const mgr = !chosen && legacy && selectedMgrId ? MANAGER_MAP[selectedMgrId] : null;
   const mgrLevel = selectedMgrId ? (state.managers[selectedMgrId]?.level ?? 0) : 0;
@@ -1526,7 +1466,7 @@ export const GraduationModal: React.FC<{
                 {chosen ? HEROINES[chosen].name + (state.romance[chosen].confessed ? ' · 真爱恋人' : ' · 青春挚友') + ' · 重温' :
                   '毕业约定 · 选择个人结局'}
               </button>
-              {chosen && legacyManager[chosen] && <small>继承 · {MANAGER_MAP[legacyManager[chosen]!].heirloomName}</small>}
+              {chosen && <small>继承 · {EQUIPMENTS.find(e => e.id === HEIRLOOM_BY_HEROINE[chosen])?.name}</small>}
               <button className="btn btn-sm btn-light" onClick={onArchive}>荣誉头版 ({state.v4Gameplay.issues.length})</button>
               {secret && <button className="btn btn-sm btn-gold" onClick={onEpilogue}>隐藏后日谈 · 盛夏全员合照</button>}
               {!chosen && selectedMgrId && <button className="tab-btn" onClick={() => setLegacy(!legacy)}>

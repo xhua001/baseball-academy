@@ -1,3 +1,4 @@
+import { RivalBadge } from './RivalBadge';
 import React, { useState } from 'react';
 import { GameState, Player, RivalSchoolDef } from '../engine/types';
 import { MAX_ROSTER_SIZE } from '../engine/seasonEngine';
@@ -5,7 +6,10 @@ import { getPlayerOverall } from '../engine/protagonist';
 import { TRAITS } from '../data/traits';
 import { PlayerAvatar } from '../renderer/animeArt';
 
+import type { getLockedRivalAce } from '../data/rivals';
+
 interface Props {
+  lockedRivalAce?: ReturnType<typeof getLockedRivalAce>;
   state: GameState;
   rival: RivalSchoolDef;
   candidates: Player[];
@@ -17,6 +21,7 @@ export const PostMatchRecruitModal: React.FC<Props> = ({
   state,
   rival,
   candidates,
+  lockedRivalAce: ace,
   onRecruit,
   onSkip,
 }) => {
@@ -54,6 +59,12 @@ export const PostMatchRecruitModal: React.FC<Props> = ({
             </span>
           </div>
 
+          {ace && <aside style={{ display: 'flex', alignItems: 'center', background: '#401628',
+            color: '#fff8d5', padding: 10, gap: 12, borderRadius: 12 }}>
+            <img src={ace.portraitUrl} width={58} height={64} style={{ objectFit: 'cover' }} alt={ace.name} />
+            <div><strong>{ace.name} · {ace.velocity} km/h</strong> <RivalBadge />
+              <div style={{ fontSize: 12 }}>「{ace.signatureQuote}」</div></div>
+          </aside>}
           <div className="recruit-candidates-grid">
             {candidates.map((cand) => {
               const isSel = cand.id === selectedCandidate?.id;
@@ -78,7 +89,7 @@ export const PostMatchRecruitModal: React.FC<Props> = ({
                     />
                     <div style={{ textAlign: 'left', flex: 1, minWidth: 0 }}>
                       <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <b style={{ fontSize: 14 }}>{cand.name}</b>
+                        <b style={{ fontSize: 14 }}>{cand.name}</b>{ace && <small>{['二号王牌投手', '强打核心', '快腿守备'][candidates.indexOf(cand)]}</small>}
                         <span className={`badge badge-${cand.rarity.toLowerCase()}`}>
                           {cand.rarity} · {ovr}
                         </span>

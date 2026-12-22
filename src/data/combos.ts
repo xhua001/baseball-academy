@@ -2,6 +2,26 @@ import { ComboDef } from '../engine/types';
 
 export const COMBOS: ComboDef[] = [
   {
+    id: 'honor_corridor',
+    name: '百年名校荣誉廊',
+    facilityIds: ['honor_wall', 'classroom', 'sakura_tree'],
+    bonusPoints: { tactics: 9 },
+    incomeBonus: 0,
+    fatigueReduction: 0,
+    reputationBonus: 12,
+    description: '在樱花树下重温前辈的赛场故事。每月全员学力 +2，战术点 +9，声望 +3。',
+  },
+  {
+    id: 'legend_axis',
+    name: '传奇荣耀轴线',
+    facilityIds: ['honor_wall', 'trophy_hall', 'pro_stadium'],
+    bonusPoints: {},
+    incomeBonus: 480,
+    fatigueReduction: 0,
+    reputationBonus: 15,
+    description: '从陈列馆走向球场，沿途是校友们的签名。每月赞助资金 +480，全队士气 +8。',
+  },
+  {
     id: 'sweat_youth_corner',
     name: '挥汗青春角',
     facilityIds: ['batting_cage', 'vending_machine', 'shower_room'],

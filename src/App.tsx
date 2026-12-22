@@ -1,3 +1,7 @@
+import { isAwardsDue, claimAnnualAwards } from './engine/awardsEngine';
+import { syncHonorWall } from './engine/honorWallStore';
+import { HonorWallModal } from './components/HonorWallModal';
+import { AnnualAwardsModal } from './components/AnnualAwardsModal';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   GameSettings,
@@ -40,6 +44,7 @@ import {
   recordRivalMatchResult,
 } from './engine/storyEngine';
 import {
+  autoPlaceFacilityOnCampus,
   demolishFacility,
   placeFacilityOnCampus,
   relocateFacility,
@@ -78,8 +83,8 @@ import {
 import { FACILITY_MAP } from './data/facilities';
 import { COMBO_MAP } from './data/combos';
 import { MANAGER_MAP } from './data/managers';
-import { RIVAL_SCHOOLS, generateRecruitCandidatesForRival } from './data/rivals';
-import { EQUIPMENTS, TRAITS } from './data/traits';
+import { RIVAL_SCHOOLS, generateRecruitCandidatesFromRival } from './data/rivals';
+import { HEIRLOOM_BY_HEROINE, TRAITS } from './data/traits';
 import { ManagerPortrait } from './renderer/animeArt';
 import { TitleScreen } from './components/TitleScreen';
 import { ProtagonistCreator } from './components/ProtagonistCreator';
@@ -95,7 +100,6 @@ import { TrainingCampModal } from './components/TrainingCampModal';
 import { WorldCupDreamTeamModal } from './components/WorldCupDreamTeamModal';
 import { MemorialGalleryModal } from './components/MemorialGalleryModal';
 import {
-  acquireOrUpgradeEquipmentStar,
   applyLineupPreset,
   getCampKey,
   getCampSeasonForMonth,
@@ -127,6 +131,7 @@ export const App: React.FC = () => {
   const [state, setState] = useState<GameState | null>(null);
   const [activeMatch, setActiveMatch] = useState<MatchState | null>(null);
   const [ngPlus, setNgPlus] = useState<NewGamePlusData>(() => loadNewGamePlusData());
+  useEffect(() => { syncHonorWall(undefined, ngPlus.heirloomEquipmentIds); }, [ngPlus]);
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
   const [saveSlots, setSaveSlots] = useState(() => listSaveSlots());
 
@@ -145,6 +150,8 @@ export const App: React.FC = () => {
     | 'story_log'
     | 'camp'
     | 'world_cup'
+    | 'awards'
+    | 'wall'
     | 'cg_gallery'
     | 'date_hub'
     | 'league'
@@ -172,6 +179,7 @@ export const App: React.FC = () => {
   const [pendingRecruit, setPendingRecruit] = useState<{
     rival: RivalSchoolDef;
     candidates: Player[];
+    lockedRivalAce?: ReturnType<typeof generateRecruitCandidatesFromRival>['lockedRivalAce'];
   } | null>(null);
   const activeMatchPeriodRef = useRef<MonthPeriod | undefined>(undefined);
   const monthEndWarnedMonthRef = useRef<number>(-1);
@@ -189,6 +197,7 @@ export const App: React.FC = () => {
   const stateRef = useRef<GameState | null>(null);
   stateRef.current = state;
 
+  const focusRef = useRef<{ gx: number; gy: number; until: number } | null>(null);
   const camRef = useRef<CampusCamera>({ offsetX: 0, offsetY: 18, zoom: 1.0 });
   const hasAutoFittedRef = useRef(false);
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -321,7 +330,7 @@ export const App: React.FC = () => {
 
       // Move chibi players
       const paused =
-        st.gameSpeed === 0 ||
+        st.gameSpeed === 0 || !!st.expedition ||
         st.graduated ||
         openModal !== null ||
         eventQueue.length > 0 ||
@@ -356,6 +365,11 @@ export const App: React.FC = () => {
             }
           }
           if (st.dayProgress >= 100) {
+            if (isAwardsDue(st)) {
+              st.dayProgress = 100;
+              setOpenModal('awards');
+              return;
+            }
             // Mark any leftover unplayed scheduled matches in leaving month as skipped
             for (const sm of getScheduledMatchesForMonth(st, st.year, st.month)) {
               if (sm.status === 'scheduled') sm.status = 'skipped';
@@ -402,6 +416,14 @@ export const App: React.FC = () => {
           if (!hasAutoFittedRef.current && rect.width >= 200 && rect.height >= 200) {
             camRef.current = computeAutoFitCamera(cssW, cssH, st.gridWidth, st.gridHeight);
             hasAutoFittedRef.current = true;
+          }
+          const focus = focusRef.current;
+          if (focus) {
+            const cam = camRef.current;
+            const amount = settings.reducedMotion || focus.until <= now ? 1 : 1 - Math.exp(-9 * dtSec);
+            cam.offsetX += (-32 * (focus.gx - focus.gy) * cam.zoom - cam.offsetX) * amount;
+            cam.offsetY += (cssH * .29 - 16 * (focus.gx + focus.gy) * cam.zoom - cam.offsetY) * amount;
+            if (amount === 1) focusRef.current = null;
           }
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           renderIsometricCampus(
@@ -480,6 +502,7 @@ export const App: React.FC = () => {
     const loaded = loadGameFromSlot(slotId);
     if (!loaded) return;
     resetSessionUiState();
+    syncHonorWall(loaded);
     setState(loaded);
     setScreen('campus');
     showToast('存档读取成功！');
@@ -792,12 +815,12 @@ export const App: React.FC = () => {
             const uniformId =
               state.roster.find((p) => p.isProtagonist)?.appearance.uniformId ||
               'classic_stripe';
-            const candidates = generateRecruitCandidatesForRival(
+            const pool = generateRecruitCandidatesFromRival(
               finalMatch.rival,
               uniformId,
               completedRoundBeforeAdvance
             );
-            setPendingRecruit({ rival: finalMatch.rival, candidates });
+            setPendingRecruit({ rival: finalMatch.rival, ...pool });
           }
 
           if (
@@ -830,6 +853,12 @@ export const App: React.FC = () => {
   const gradReport = state.graduated ? computeGraduationReport(state) : null;
 
   const commitAdvanceMonth = (st: GameState) => {
+    if (st.expedition) {
+      showToast('探险尚未结束，请先完成探险或安全撤离。');
+      setOpenModal('management');
+      return;
+    }
+    if (isAwardsDue(st)) { setOpenModal('awards'); return; }
     for (const sm of getScheduledMatchesForMonth(st, st.year, st.month)) {
       if (sm.status === 'scheduled') sm.status = 'skipped';
     }
@@ -1071,6 +1100,12 @@ export const App: React.FC = () => {
             <div style={{ fontSize: 11, color: '#475569', marginBottom: 6 }}>
               {FACILITY_MAP[selectedFac.defId]?.description}
             </div>
+            {['honor_wall', 'trophy_hall'].includes(selectedFac.defId) &&
+              <button className="btn btn-sm btn-gold" onClick={() => setOpenModal('wall')}>🏛️ 瞻仰学院荣誉墙</button>}
+            <button className="btn btn-sm btn-light" onClick={() => {
+              setInter(c => ({ ...c, blueprintMode: true, relocatingUid: selectedFac.uid, selectedFacilityUid: null }));
+              showToast('点击空地免费搬迁');
+            }}>免费搬迁</button>
             <div style={{ display: 'flex', gap: 6 }}>
               <button
                 className="btn btn-sm btn-green"
@@ -1224,10 +1259,32 @@ export const App: React.FC = () => {
       </div>
 
       {/* MODALS */}
+      {openModal === 'wall' && <HonorWallModal state={state} onClose={() => setOpenModal(null)} />}
+      {openModal === 'awards' && <AnnualAwardsModal state={state} onClaim={() => {
+        if (!claimAnnualAwards(state)) return;
+        setOpenModal(null);
+        commitAdvanceMonth(state);
+      }} />}
       {openModal === 'build' && (
         <BuildModal
           state={state}
-          onSelectBuild={(defId) => {
+          onSelectBuild={(defId, auto) => {
+            if (auto) {
+              const { ok, error, placement } = autoPlaceFacilityOnCampus(state, defId);
+              if (!ok || !placement) { showToast(error || '建造失败'); return; }
+              const built = state.facilities[state.facilities.length - 1];
+              const def = FACILITY_MAP[defId];
+              const now = performance.now();
+              focusRef.current = { gx: built.gx + def.width / 2, gy: built.gy + def.height / 2, until: now + 650 };
+              setInter({ buildDefId: null, blueprintMode: false, relocatingUid: null, hoverGrid: null,
+                selectedFacilityUid: built.uid, completion: { uid: built.uid, at: now / 1000 } });
+              const combos = placement.comboIds.map(id => COMBO_MAP[id].name).join('、');
+              audioEngine.playSfx(combos ? 'levelup' : 'build');
+              setOpenModal(null);
+              setState({ ...state });
+              showToast(`${def.name}落成！${combos && '✨ 激活相性 · ' + combos}`);
+              return;
+            }
             setOpenModal(null);
             setInter({
               buildDefId: defId,
@@ -1340,34 +1397,6 @@ export const App: React.FC = () => {
             state.trainingPreset = preset;
             setState({ ...state });
             showToast('已切换全队训练方针！');
-          }}
-          onBuyEquip={(playerId, eqId) => {
-            const eq = EQUIPMENTS.find((e) => e.id === eqId);
-            const p = state.roster.find((pl) => pl.id === playerId);
-            if (!eq || !p) return;
-            const replaceSameSlot = () => {
-              p.equipmentIds = p.equipmentIds.filter((existingId) => {
-                const existing = EQUIPMENTS.find((e) => e.id === existingId);
-                return existing ? existing.slot !== eq.slot : true;
-              });
-              p.equipmentIds.push(eqId);
-            };
-            const owned = state.inventoryEquipment.includes(eqId);
-            const equipped = p.equipmentIds.includes(eqId);
-            if (!owned || equipped) {
-              if (eq.cost <= 0 || state.funds < eq.cost) return;
-              state.funds -= eq.cost;
-              const res = acquireOrUpgradeEquipmentStar(state, eqId);
-              if (!equipped) replaceSameSlot();
-              audioEngine.playSfx('levelup');
-              setState({ ...state });
-              showToast(res.summary);
-              return;
-            }
-            replaceSameSlot();
-            audioEngine.playSfx('click');
-            setState({ ...state });
-            showToast(`已为 ${p.name} 装备【${eq.name}】（同槽位自动替换）！`);
           }}
           onLearnTrait={(playerId, traitId) => {
             const tr = TRAITS.find((t) => t.id === traitId);
@@ -1484,7 +1513,10 @@ export const App: React.FC = () => {
       {openModal === 'management' && (
         <ManagementModal
           state={state}
-          onUpdateState={() => setState({ ...state })}
+          onUpdateState={() => {
+            setState({ ...state });
+            if (!saveGameToSlot('auto', state)) showToast('自动保存失败，请检查存储空间');
+          }}
           onNotify={showToast}
           onClose={() => setOpenModal(null)}
         />
@@ -1544,6 +1576,7 @@ export const App: React.FC = () => {
           state={state}
           rival={pendingRecruit.rival}
           candidates={pendingRecruit.candidates}
+          lockedRivalAce={pendingRecruit.lockedRivalAce}
           onRecruit={(candidate, replacePlayerId) => {
             const res = recruitPlayerFromRival(state, candidate, replacePlayerId);
             if (res.ok) {
@@ -1799,8 +1832,10 @@ export const App: React.FC = () => {
                 completedAt: new Date().toISOString(),
               },
               finalMgrId,
-              mgr ? mgr.heirloomId : null
+              chosen ? HEIRLOOM_BY_HEROINE[chosen]
+                : mgr && state.managers[mgr.id]?.level >= 5 ? mgr.heirloomId : null
             );
+            syncHonorWall(state, updatedNg.heirloomEquipmentIds);
             setNgPlus(updatedNg);
             resetSessionUiState();
             setState(null);

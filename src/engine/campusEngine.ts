@@ -37,11 +37,11 @@ export function canPlaceFacility(
  * Checks whether two placed facilities are within 3x3 proximity
  * (Manhattan/Chebyshev edge distance <= 2 tiles)
  */
-function areFacilitiesNearby(a: PlacedFacility, b: PlacedFacility): boolean {
-  if (a.uid === b.uid) return false;
+function edgeDistance(a: PlacedFacility, b: PlacedFacility): number {
+  if (a.uid === b.uid) return Infinity;
   const defA = FACILITY_MAP[a.defId];
   const defB = FACILITY_MAP[b.defId];
-  if (!defA || !defB) return false;
+  if (!defA || !defB) return Infinity;
 
   const dx = Math.max(
     0,
@@ -51,14 +51,14 @@ function areFacilitiesNearby(a: PlacedFacility, b: PlacedFacility): boolean {
     0,
     Math.max(a.gy - (b.gy + defB.height - 1), b.gy - (a.gy + defA.height - 1))
   );
-  return Math.max(dx, dy) <= 2;
+  return Math.max(dx, dy);
 }
 
-export function detectActiveCombos(facilities: PlacedFacility[]): ActiveCombo[] {
+export function detectActiveCombos(facilities: PlacedFacility[], definitions = COMBOS): ActiveCombo[] {
   const results: ActiveCombo[] = [];
   const seenKey = new Set<string>();
 
-  for (const combo of COMBOS) {
+  for (const combo of definitions) {
     const req = combo.facilityIds;
     const anchors = facilities.filter((f) => f.defId === req[0]);
 
@@ -71,7 +71,7 @@ export function detectActiveCombos(facilities: PlacedFacility[]): ActiveCombo[] 
           (f) =>
             f.defId === req[i] &&
             !participants.some((p) => p.uid === f.uid) &&
-            areFacilitiesNearby(anchor, f)
+            edgeDistance(anchor, f) <= 2
         );
         if (!candidate) {
           matched = false;
@@ -314,4 +314,63 @@ export function createStarterFacilities(): PlacedFacility[] {
     { uid: 'fac_start_5', defId: 'vending_machine', gx: 5, gy: 4, level: 1 },
     { uid: 'fac_start_6', defId: 'sakura_tree', gx: 2, gy: 7, level: 1 },
   ];
+}
+
+const zones = {
+  training: ['训练运动区', .42, .25],
+  study: ['教学社团区', .3, .68],
+  commercial: ['校门步行街', .75, .78],
+  decor: ['休憩景观带', .56, .51],
+} as const;
+
+export interface FacilityPlacement {
+  gx: number;
+  gy: number;
+  score: number;
+  zone: string;
+  comboIds: string[];
+}
+
+export function findOptimalFacilityPlacement(state: GameState, defId: string): FacilityPlacement | null {
+  const def = FACILITY_MAP[defId];
+  if (!def) return null;
+  const { gridWidth: w, gridHeight: h, facilities } = state;
+  const [zone, ax, ay] = zones[def.category];
+  const related = COMBOS.filter(c => c.facilityIds.includes(defId));
+  const active = new Set(detectActiveCombos(facilities, related).map(c => c.comboId));
+  const remaining = related.filter(c => !active.has(c.id));
+  const partners = new Set(related.flatMap(c => c.facilityIds.filter(id => id !== defId)));
+  let best: FacilityPlacement | null = null;
+  for (let gy = 0; gy <= h - def.height; gy++) {
+    for (let gx = 0; gx <= w - def.width; gx++) {
+      if (!canPlaceFacility(facilities, w, h, defId, gx, gy)) continue;
+      const preview = { uid: 'preview', gx, gy, defId, level: 1 };
+      const comboIds = [...new Set(detectActiveCombos([...facilities, preview], remaining).map(c => c.comboId))];
+      let score = comboIds.reduce((n, id) => n + (state.discoveredComboIds.includes(id) ? 1000 : 1200), 0);
+      let adjacent = 0;
+      for (const other of facilities) {
+        const d = edgeDistance(preview, other);
+        if (d === 1) adjacent++;
+        if (d <= 2 && partners.has(other.defId)) score += 180 + (2 - d) * 8;
+      }
+      const distance = Math.hypot((gx + def.width / 2) / w - ax, (gy + def.height / 2) / h - ay);
+      score += Math.max(0, 80 - distance * 100);
+      if (def.width === 1 && def.height === 1) {
+        const edge = !gx || !gy || gx === w - 1 || gy === h - 1;
+        score += Math.min(40, (edge ? 24 : 0) + adjacent * 12);
+      }
+      // A dense cluster of potential partners must never outweigh an actual activation.
+      if (!best || comboIds.length > best.comboIds.length ||
+          (comboIds.length === best.comboIds.length && score > best.score)) {
+        best = { gx, gy, zone, score, comboIds };
+      }
+    }
+  }
+  return best;
+}
+
+export function autoPlaceFacilityOnCampus(state: GameState, defId: string) {
+  const placement = findOptimalFacilityPlacement(state, defId);
+  if (!placement) return { ok: false, error: '校园空地不足，可拆除或搬迁腾出空间', placement, newlyDiscoveredCombos: [] };
+  return { ...placeFacilityOnCampus(state, defId, placement.gx, placement.gy), placement };
 }

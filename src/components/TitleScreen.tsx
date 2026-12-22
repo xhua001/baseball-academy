@@ -3,6 +3,8 @@ import { NewGamePlusData } from '../engine/types';
 import { SaveSlotId, SaveSlotMeta } from '../engine/saveManager';
 import { ScenicBaseballBg, ManagerPortrait } from '../renderer/animeArt';
 import { MemorialGalleryModal } from './MemorialGalleryModal';
+import { HonorWallModal } from './HonorWallModal';
+import { getHonorWall, totalHonors } from '../engine/honorWallStore';
 
 interface Props {
   saveSlots: SaveSlotMeta[];
@@ -20,6 +22,7 @@ export const TitleScreen: React.FC<Props> = ({
   const [showLoad, setShowLoad] = useState(false);
   const [showHof, setShowHof] = useState(false);
   const [showGallery, setShowGallery] = useState(false);
+  const [showWall, setShowWall] = useState(false);
 
   const hasAnySave = saveSlots.some((s) => s.exists);
 
@@ -28,7 +31,7 @@ export const TitleScreen: React.FC<Props> = ({
       <ScenicBaseballBg variant="spring" />
       <main className="title-sheet">
         <header>
-          <p className="title-meta">高中三年青春物语</p>
+          <p className="title-meta">高中三年青春物语 · v4.1.0</p>
           <h1><span>青春全垒打</span><small>棒球学院物语</small></h1>
         </header>
         <p className="title-description">建起你的棒球部，带队打进夏季全国大赛。</p>
@@ -42,6 +45,7 @@ export const TitleScreen: React.FC<Props> = ({
           {hasAnySave && <button className="btn btn-light" onClick={() => setShowLoad(true)}>继续游玩（读档）</button>}
           <button className="btn btn-light" onClick={() => setShowHof(true)}>名人堂（{ngPlus.hallOfFame.length}）</button>
           <button className="btn btn-light" onClick={() => setShowGallery(true)}>📸 青春相册</button>
+          <button className="btn btn-light" onClick={() => setShowWall(true)}>🏛️ 学院荣誉墙（{totalHonors(getHonorWall())}）</button>
         </div>
         <details className="title-notes">
           <summary>学期与赛事</summary>
@@ -142,6 +146,7 @@ export const TitleScreen: React.FC<Props> = ({
         </div>
       )}
       {showGallery && <MemorialGalleryModal onClose={() => setShowGallery(false)} />}
+      {showWall && <HonorWallModal inherited={ngPlus.heirloomEquipmentIds} onClose={() => setShowWall(false)} />}
     </div>
   );
 };

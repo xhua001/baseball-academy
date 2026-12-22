@@ -1,3 +1,6 @@
+import { applyHonorWallBenefits, createHonorRunId } from './honorWallStore';
+import { claimAnnualAwards, resetSeasonStats, isGrandSlam } from './awardsEngine';
+import { getEffectiveStats } from './protagonist';
 import {
   BracketMatchNode,
   GameState,
@@ -51,7 +54,7 @@ import {
   generatePositionAptitudes,
   syncPlayerBreakthroughProgress,
 } from './depthProgressionEngine';
-import { RIVAL_MAP, RIVAL_SCHOOLS } from '../data/rivals';
+import { isLifelongRivalName, RIVAL_MAP, RIVAL_SCHOOLS } from '../data/rivals';
 import { RANDOM_EVENTS } from '../data/events';
 import { MANAGER_MAP } from '../data/managers';
 
@@ -136,6 +139,10 @@ export function createNewGameState(
     romance: migrateRomanceFromManagers(managers),
     freeDateState: initialFreeDateState(1, 9),
     inventoryEquipment: starterEquipment,
+    equipmentStock: Object.fromEntries(starterEquipment.map(id => [id, 1])),
+    expeditionProgress: {},
+    awardHistory: [],
+    honorRunId: createHonorRunId(),
     inventoryConsumables: {},
     trophies: [],
     newsTicker: [
@@ -206,6 +213,9 @@ export function advanceOneMonth(state: GameState): {
   reachedGraduation: boolean;
 } {
   const events: PendingEventModal[] = [];
+  if (state.expedition) return { events, reachedGraduation: false };
+  claimAnnualAwards(state);
+  applyHonorWallBenefits(state);
   const bonuses = getManagerPassiveBonuses(state);
 
   // 1. Campus monthly economy, sponsors & training point production
@@ -297,6 +307,7 @@ export function advanceOneMonth(state: GameState): {
     state.month = 1;
   } else if (state.month === 8) {
     state.month = 9;
+    resetSeasonStats(state);
     if (state.year < 3) {
       state.year = (state.year + 1) as 1 | 2 | 3;
     }
@@ -359,7 +370,7 @@ export function advanceOneMonth(state: GameState): {
   if (state.month === 11 || state.month === 6) {
     const failedPlayers: Player[] = [];
     for (const p of state.roster) {
-      if (p.stats.study < 45 && !p.traits.includes('honor_student')) {
+      if (getEffectiveStats(p, state.equipmentStars).study < 45 && !p.traits.includes('honor_student')) {
         p.suspendedMonths = 1;
         failedPlayers.push(p);
       }
@@ -386,7 +397,7 @@ export function advanceOneMonth(state: GameState): {
         title: `📝 高${state.year}年 ${state.month}月${state.month === 11 ? '期中' : '期末'}考试放榜`,
         subtitle: `${failedPlayers.length} 名球员挂科需补习禁赛 1 个月`,
         body: [
-          `挂科名单：${failedPlayers.map((p) => `${p.name}(学力${p.stats.study})`).join('、')}`,
+          `挂科名单：${failedPlayers.map((p) => `${p.name}(学力${getEffectiveStats(p, state.equipmentStars).study})`).join('、')}`,
           '提示：多建造【明窗教室/图书馆】，或提升苏知秋好感度，考前可切换【考前冲刺】方针！',
         ],
         portraitUrl: MANAGER_MAP['zhiqiu']?.portraitUrl,
@@ -507,7 +518,9 @@ export function computeGraduationReport(state: GameState): {
           : 'C';
 
   const protag = state.roster.find((p) => p.isProtagonist);
-  const protagonistDestination = protag?.isEasterEggSSR
+  const protagonistDestination = protag && isGrandSlam(protag)
+    ? '传奇满贯状元！以第一顺位加盟职棒豪门！'
+    : protag?.isEasterEggSSR
     ? '以状元双刀流传奇身份震撼登陆顶级职业大联盟！'
     : finalRank === 'S'
       ? '以第一轮第一顺位状元签加盟中央职棒豪门！'
@@ -1043,6 +1056,9 @@ export function recruitPlayerFromRival(
   candidate: Player,
   replacePlayerId?: string
 ): { ok: boolean; error?: string; recruitedName?: string } {
+  if (candidate.isLifelongRival || candidate.recruitable === false || isLifelongRivalName(candidate.name)) {
+    return { ok: false, error: '该球员为一生之敌，拥有独立宿命线，不可挖角转校！' };
+  }
   const uniformId =
     state.roster.find((p) => p.isProtagonist)?.appearance.uniformId || 'classic_stripe';
 

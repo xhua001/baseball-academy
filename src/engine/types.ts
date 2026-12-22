@@ -54,6 +54,10 @@ export interface PlayerStats {
 }
 
 export interface Player {
+  seasonStats?: import('./awardsEngine').SeasonStats;
+  awards?: import('./awardsEngine').AnnualAwardRecord[];
+  isLifelongRival?: boolean;
+  recruitable?: boolean;
   id: string;
   portraitId?: string;
   portraitEdition?: number;
@@ -210,7 +214,14 @@ export interface TraitDef {
   pointType: TrainingPointType;
 }
 
+export type EquipmentRarity = 'N' | Rarity;
 export interface EquipmentDef {
+  rarity: EquipmentRarity;
+  legendarySkill?: string;
+  unlockReputation?: number;
+  unlockFacilityId?: string;
+  unlockFacilityLevel?: number;
+  unlockByTitle?: boolean;
   id: string;
   name: string;
   slot: 'bat' | 'glove' | 'cleats' | 'charm';
@@ -268,6 +279,7 @@ export interface MatchLogEntry {
 }
 
 export interface MatchState {
+  participantIds?: string[];
   zone: import('./zoneAndSignatureEngine').ZoneState;
   duelDisplay?: { player: string; turns: number; move?: string; combo?: string; sequence: number };
   rival: RivalSchoolDef;
@@ -549,6 +561,8 @@ export type RivalCharacterId =
   | 'r04_mikage';
 
 export interface RivalCharacterDef {
+  isLifelongRival?: boolean;
+  recruitable?: boolean;
   id: RivalCharacterId;
   code: string;
   name: string;
@@ -635,6 +649,11 @@ export interface StoryProgressState {
 }
 
 export interface GameState {
+  equipmentStock: Record<string, number>;
+  expeditionProgress?: Record<string, number>;
+  expedition?: import('./expeditionEngine').ExpeditionSession;
+  awardHistory?: import('./awardsEngine').AnnualAwardRecord[];
+  honorRunId?: string;
   v4Gameplay: import('./v4GameplayEngine').V4GameplayState;
   version: number;
   schoolName: string;

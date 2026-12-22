@@ -1,3 +1,5 @@
+import { ensureHonorIdentity, syncHonorWall } from './honorWallStore';
+import { hydrateEquipmentStock } from './depthProgressionEngine';
 import {
   GameSettings,
   GameState,
@@ -38,11 +40,13 @@ export interface SaveSlotMeta {
 
 export function saveGameToSlot(slotId: SaveSlotId, state: GameState): boolean {
   try {
+    ensureHonorIdentity(state);
     const payload = {
       savedAt: new Date().toISOString(),
       state,
     };
     localStorage.setItem(SAVE_KEY_PREFIX + slotId, JSON.stringify(payload));
+    syncHonorWall(state);
     return true;
   } catch {
     return false;
@@ -158,6 +162,10 @@ export function loadGameFromSlot(slotId: SaveSlotId): GameState | null {
     }
     state.storyState = migrateStoryState(state);
     state.v4Gameplay = hydrateV4GameplayState(state).v4Gameplay;
+    hydrateEquipmentStock(state);
+    state.expeditionProgress ??= {};
+    state.awardHistory ??= [];
+    ensureHonorIdentity(state);
     const mixedRoster = state.roster.some((player) => player.gender !== 'male');
     assignRosterArtwork(state.roster);
     if (mixedRoster) {
@@ -183,6 +191,8 @@ export function listSaveSlots(): SaveSlotMeta[] {
       const parsed = JSON.parse(raw);
       const st = parsed?.state as GameState | undefined;
       if (!st) return { slotId, exists: false };
+      // Import legacy trophies even when the player opens the wall before loading a slot.
+      if (!st.honorRunId && Array.isArray(st.roster)) syncHonorWall(st);
       const protag = st.roster.find((p) => p.isProtagonist);
       return {
         slotId,

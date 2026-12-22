@@ -1,3 +1,4 @@
+import { RivalBadge } from './RivalBadge';
 import React, { useState } from 'react';
 import { GameState, StoryNodeDef } from '../engine/types';
 import {
@@ -155,7 +156,7 @@ export const StoryLogModal: React.FC<StoryLogModalProps> = ({
                           >
                             {rival.code}
                           </span>
-                          <strong>{unlocked ? rival.name : '？？？'}</strong>
+                          <strong>{unlocked ? rival.name : '？？？'}</strong>{unlocked && <RivalBadge />}
                           <span className="rival-epithet-tag">{rival.epithet}</span>
                         </div>
                         <div className="rival-dossier-school">

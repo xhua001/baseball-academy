@@ -5,7 +5,7 @@ import {
   Position,
   ProtagonistConfig,
 } from './types';
-import { EQUIPMENTS, HAIR_COLORS, UNIFORMS } from '../data/traits';
+import { EQUIPMENT_MAP, HAIR_COLORS, UNIFORMS } from '../data/traits';
 import { PLAYER_ARTWORK } from '../data/playerArtwork';
 import { assignRosterArtwork, protagonistArtworkId } from './portraitAssignment';
 import {
@@ -363,8 +363,8 @@ export function getEffectiveStats(
   equipmentStars?: Record<string, number>
 ): PlayerStats {
   const s: PlayerStats = { ...player.stats };
-  for (const eqId of player.equipmentIds) {
-    const eq = EQUIPMENTS.find((e) => e.id === eqId);
+  for (const eqId of new Set(player.equipmentIds)) {
+    const eq = EQUIPMENT_MAP.get(eqId);
     if (!eq) continue;
     const star = equipmentStars?.[eqId] ?? 1;
     const mult = getEquipmentStarMultiplier(star);

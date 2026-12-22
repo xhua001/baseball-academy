@@ -196,14 +196,19 @@ describe('front pages and persistence', () => {
   it('migrates old slots and round-trips rewards, signatures and yearly guards', () => {
     const legacy = { ...game(), version: 3, v4Gameplay: undefined, month: 6 };
     legacy.roster[0].careerHits = 55;
-    let raw = JSON.stringify({ state: legacy });
-    vi.stubGlobal('localStorage', { getItem: () => raw, setItem: (_: string, data: string) => { raw = data; } });
+    // Slots and the cross-campaign honor wall have independent keys.
+    const storage = new Map([['baseball_academy_save_v1_slot1', JSON.stringify({ state: legacy })]]);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, data: string) => storage.set(key, data),
+    });
     const state = loadGameFromSlot('slot1')!;
     expect(state.roster[0].careerHits).toBe(55);
     expect(state.v4Gameplay.rankings).toHaveLength(64);
     const id = state.roster.find(p => p.isProtagonist)!.id;
     const next = resolveAllStarDerby(performRivalJointCamp(craftSignatureMove(state, id, bat), 'r04_mikage'), id, 80);
     expect(saveGameToSlot('slot1', next)).toBe(true);
+    expect(storage.has('baseball_academy_honor_wall_v41')).toBe(true);
     const loaded = loadGameFromSlot('slot1')!;
     expect(loaded.v4Gameplay).toEqual(next.v4Gameplay);
     expect(canRunRivalJointCamp(loaded)).toBe(false);

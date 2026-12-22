@@ -16,7 +16,9 @@ import {
   MAX_PITCHES_PER_PLAYER,
   PITCH_MAP,
 } from '../data/pitches';
-import { EQUIPMENTS, TRAITS } from '../data/traits';
+import { equipmentMultiplier, grantEquipment } from './equipmentEngine';
+export * from './equipmentEngine';
+import { EQUIPMENT_MAP, EQUIPMENTS, TRAITS } from '../data/traits';
 import { grantPlayerExp } from './progressionEngine';
 
 export const MAX_STAR = 5;
@@ -127,17 +129,11 @@ export function learnOrUpgradeTraitStar(
 }
 
 export function getEquipmentStars(state: GameState, equipId: string): number {
-  const hasOwned =
-    state.inventoryEquipment.includes(equipId) ||
-    state.roster.some((p) => p.equipmentIds.includes(equipId));
-  if (!hasOwned) return 0;
+  if (!(state.equipmentStock[equipId] > 0)) return 0;
   return Math.max(1, Math.min(MAX_STAR, state.equipmentStars?.[equipId] ?? 1));
 }
 
-export function getEquipmentStarMultiplier(stars: number): number {
-  if (stars <= 0) return 0;
-  return 1 + (Math.min(MAX_STAR, stars) - 1) * 0.25;
-}
+export const getEquipmentStarMultiplier = equipmentMultiplier;
 
 export function getEquipmentMaxStarPerk(equipId: string): {
   label: string;
@@ -146,13 +142,14 @@ export function getEquipmentMaxStarPerk(equipId: string): {
   fatigueSavePct?: number;
   controlBonus?: number;
 } {
-  if (equipId.includes('bat')) {
+  const slot = EQUIPMENT_MAP.get(equipId)?.slot;
+  if (slot === 'bat') {
     return { label: '★5满星词条：全垒打弹道 +8%', hrBonus: 0.08 };
   }
-  if (equipId.includes('glove')) {
+  if (slot === 'glove') {
     return { label: '★5满星词条：双杀传球 +10%', doublePlayBonus: 0.1 };
   }
-  if (equipId.includes('cleats') || equipId.includes('shoes')) {
+  if (slot === 'cleats') {
     return { label: '★5满星词条：体能消耗 -12%', fatigueSavePct: 0.12 };
   }
   return { label: '★5满星词条：关键局控球与选球 +6', controlBonus: 6 };
@@ -164,12 +161,10 @@ export function acquireOrUpgradeEquipmentStar(
 ): { action: 'acquired' | 'upgraded' | 'overflow'; stars: number; summary: string } {
   if (!state.equipmentStars) state.equipmentStars = {};
   const eqName = EQUIPMENTS.find((e) => e.id === equipId)?.name ?? equipId;
-  const alreadyOwned =
-    state.inventoryEquipment.includes(equipId) ||
-    state.roster.some((p) => p.equipmentIds.includes(equipId));
-
-  if (!alreadyOwned) {
+  // Legacy reward action, including old custom IDs. Shop purchases use buyEquipment.
+  if (!(state.equipmentStock[equipId] > 0)) {
     state.inventoryEquipment.push(equipId);
+    state.equipmentStock[equipId] = 1;
     state.equipmentStars[equipId] = 1;
     return { action: 'acquired', stars: 1, summary: `获得装备【${eqName} ★1】` };
   }
@@ -679,8 +674,8 @@ export function createExtractionCampSession(
     { id: 'l_funds_1', kind: 'funds', label: `合宿补给金 ¥${350 * tierScale}`, icon: '💰', rarity: 'common', amount: 350 * tierScale },
   ];
   const midLoots: CampLootItem[] = [
-    { id: 'l_eq_bat', kind: 'equipment', label: '巅峰合金重棒 (可叠星)', icon: '🏏', rarity: 'rare', refId: 'titanium_bat' },
-    { id: 'l_eq_glove', kind: 'equipment', label: '职棒级小牛皮手套 (可叠星)', icon: '🧤', rarity: 'rare', refId: 'pro_glove' },
+    { id: 'l_eq_bat', kind: 'equipment', label: '巅峰合金重棒 ×1', icon: '🏏', rarity: 'rare', refId: 'titanium_bat' },
+    { id: 'l_eq_glove', kind: 'equipment', label: '职棒级小牛皮手套 ×1', icon: '🧤', rarity: 'rare', refId: 'pro_glove' },
     { id: 'l_skill_1', kind: 'consumable', label: '重炮牛排便当 ×1', icon: '🥩', rarity: 'rare', refId: 'skill_steak_bento', amount: 1 },
     { id: 'l_forge_2', kind: 'forge', label: '精炼皮革油 ×3', icon: '🛢️', rarity: 'rare', amount: 3 },
   ];
@@ -930,7 +925,7 @@ export function finishExtractionCamp(
       state.inventoryConsumables[item.refId] =
         (state.inventoryConsumables[item.refId] ?? 0) + (item.amount ?? 1);
     } else if (item.kind === 'equipment' && item.refId) {
-      acquireOrUpgradeEquipmentStar(state, item.refId);
+      grantEquipment(state, item.refId);
     } else if (item.kind === 'trait' && item.refId && protag) {
       learnOrUpgradeTraitStar(protag, item.refId);
     } else if (item.kind === 'exp' && item.amount) {

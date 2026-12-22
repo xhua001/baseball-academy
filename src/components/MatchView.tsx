@@ -1,3 +1,4 @@
+import { RivalBadge } from './RivalBadge';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { MatchCutinEvent } from '../engine/animationV4';
 import { MatchCutinOverlay } from './MatchCutinOverlay';
@@ -388,7 +389,7 @@ export const MatchView: React.FC<Props> = ({
                       draggable={false}
                     />
                     <div className="rival-clutch-text">
-                      <strong>{rivalChar.name}</strong>：「
+                      <strong>{rivalChar.name}</strong> <RivalBadge />：「
                       {
                         rivalChar.clutchQuotes[
                           (match.inning + match.outs) % rivalChar.clutchQuotes.length

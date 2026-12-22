@@ -125,14 +125,24 @@ try {
     if (Test-Path $icoPath) {
         $cscArgs += "/win32icon:$icoPath"
     }
-    $cscArgs += $programCs
+    $infoPath = Join-Path $stageDir "VersionInfo.cs"
+    $assemblyVersion = "$version.0"
+    Set-Content -LiteralPath $infoPath -Encoding ASCII -Value @"
+[assembly:System.Reflection.AssemblyVersion("$assemblyVersion")]
+[assembly:System.Reflection.AssemblyFileVersion("$assemblyVersion")]
+"@
+    $cscArgs += @($programCs, $infoPath)
 
     & $cscPath @cscArgs
     if ($LASTEXITCODE -ne 0) {
         throw "csc.exe compilation failed with exit code $LASTEXITCODE"
     }
 
-    Remove-Item -Recurse -Force $stageDir -ErrorAction SilentlyContinue
+    & (Join-Path $PSScriptRoot "build-installer.ps1") -Game $outExe -Version $version
+    foreach ($tempFile in @($infoPath, $icoPath, $zipPath)) {
+        if (Test-Path -LiteralPath $tempFile) { Remove-Item -LiteralPath $tempFile }
+    }
+    if (!(Get-ChildItem -Force -LiteralPath $stageDir)) { Remove-Item -LiteralPath $stageDir }
 
     $fileInfo = Get-Item $outExe
     $hash = (Get-FileHash -Algorithm SHA256 -Path $outExe).Hash

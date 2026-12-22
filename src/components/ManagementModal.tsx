@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
+import { ExpeditionPanel } from './ExpeditionPanel';
 import { GameState } from '../engine/types';
 import { CLUB_ACTIVITIES, SPONSORS } from '../data/sponsors';
 import {
@@ -14,15 +15,11 @@ import {
 } from '../engine/managementEngine';
 import { audioEngine } from '../engine/audioEngine';
 import {
-  CityTourSession,
   NegotiationCardId,
   NegotiationSession,
-  applyCityTourRewards,
-  createCityTourSession,
   createNegotiationSession,
   isSponsorNegotiationBlocked,
   playNegotiationCard,
-  stepCityTour,
 } from '../engine/v3MinigamesEngine';
 
 interface Props {
@@ -38,10 +35,8 @@ export const ManagementModal: React.FC<Props> = ({
   onNotify,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'sponsors' | 'activities'>('sponsors');
+  const [tab, setTab] = useState<'sponsors' | 'activities' | 'expedition'>(state.expedition ? 'expedition' : 'sponsors');
   const [negotiation, setNegotiation] = useState<NegotiationSession | null>(null);
-  const [cityTour, setCityTour] = useState<CityTourSession | null>(null);
-  const tourClaimingRef = useRef(false);
   const maxSlots = getMaxSponsorSlots(state);
   const signedList = getSignedSponsors(state);
   const spSummary = computeMonthlySponsorSummary(state);
@@ -87,9 +82,17 @@ export const ManagementModal: React.FC<Props> = ({
             >
               🎪 校园社团活动（余 {remainActs} 次）
             </button>
+            <button
+              className={`tab-btn ${tab === 'expedition' ? 'active' : ''}`}
+              onClick={() => setTab('expedition')}
+            >
+              🧭 野外探险{state.expedition ? ' · 途中' : ''}
+            </button>
           </div>
 
-          {tab === 'sponsors' ? (
+          {tab === 'expedition' ? (
+            <ExpeditionPanel state={state} onUpdateState={onUpdateState} onNotify={onNotify} />
+          ) : tab === 'sponsors' ? (
             <div className="grid-cards">
               {SPONSORS.map((def) => {
                 const st = state.sponsors?.[def.id];
@@ -219,41 +222,6 @@ export const ManagementModal: React.FC<Props> = ({
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {/* Featured Shanghai 4x4 City Tour Exploration Minigame */}
-              <div
-                className="item-card"
-                style={{
-                  background: 'linear-gradient(135deg, #ecfeff 0%, #fef9c3 100%)',
-                  border: '2px solid #0ea5e9',
-                  display: 'flex',
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 12,
-                  flexWrap: 'wrap',
-                }}
-              >
-                <div>
-                  <div style={{ fontWeight: 900, fontSize: 14, color: '#0369a1' }}>
-                    🚌 申城巡回拉票 · 4×4 上海地标探索小游戏（v3.0 新增）
-                  </div>
-                  <div style={{ fontSize: 11.5, color: '#334155', marginTop: 2 }}>
-                    带队走遍外滩、南京路、徐家汇体育公园等申城地标（6 步自由探索），赢取丰厚资金、声望、训练点与锻造砥石！
-                  </div>
-                </div>
-                <button
-                  className="btn btn-sm btn-primary"
-                  disabled={remainActs <= 0}
-                  onClick={() => {
-                    audioEngine.playSfx('click');
-                    tourClaimingRef.current = false;
-                    setCityTour(createCityTourSession(Math.random, state.schoolName));
-                  }}
-                >
-                  {remainActs <= 0 ? '本月活动次数已用完' : '🗺️ 出发探索（消耗 1 次活动）'}
-                </button>
-              </div>
-
               <div className="grid-cards">
               {CLUB_ACTIVITIES.map((act) => {
                 const cd = state.activityCooldowns?.[act.id] ?? 0;
@@ -428,108 +396,6 @@ export const ManagementModal: React.FC<Props> = ({
         </div>
       )}
 
-      {/* SHANGHAI 4x4 CITY TOUR EXPLORATION OVERLAY */}
-      {cityTour && (
-        <div className="modal-backdrop" style={{ zIndex: 110 }} onClick={(e) => e.stopPropagation()}>
-          <div className="modal-panel" style={{ maxWidth: 720 }}>
-            <div className="modal-header" style={{ background: 'linear-gradient(90deg, #0369a1, #0f766e)' }}>
-              <h2>🚌 申城巡回拉票 · 4×4 上海地标探索</h2>
-              <span className="badge badge-ssr">剩余步数 {cityTour.stepsLeft}/6</span>
-            </div>
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 12, fontWeight: 800 }}>
-                <span>💰 已获经费 ¥{cityTour.totalFunds}</span>
-                <span>⭐ 已获声望 +{cityTour.totalRep}</span>
-                <span>📚 训练点 +{cityTour.totalPoints}</span>
-                <span>🪨 锻造砥石 +{cityTour.totalMaterials}</span>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
-                {cityTour.tiles.map((t) => {
-                  const isMe = t.x === cityTour.playerX && t.y === cityTour.playerY;
-                  const adj = Math.abs(t.x - cityTour.playerX) + Math.abs(t.y - cityTour.playerY) === 1;
-                  const canMove = !cityTour.finished && adj && cityTour.stepsLeft > 0;
-                  return (
-                    <button
-                      key={`${t.x}-${t.y}`}
-                      disabled={!canMove}
-                      onClick={() => {
-                        audioEngine.playSfx('click');
-                        setCityTour(stepCityTour(cityTour, t.x, t.y));
-                      }}
-                      style={{
-                        padding: '10px 6px',
-                        borderRadius: 10,
-                        border: isMe
-                          ? '2.5px solid #f59e0b'
-                          : canMove
-                            ? '2px solid #0284c7'
-                            : '1.5px solid #cbd5e1',
-                        background: isMe
-                          ? '#fef08a'
-                          : t.visited
-                            ? '#e2e8f0'
-                            : canMove
-                              ? '#e0f2fe'
-                              : '#f8fafc',
-                        cursor: canMove ? 'pointer' : 'default',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: 2,
-                      }}
-                    >
-                      <span style={{ fontSize: 18 }}>{isMe ? '⚾' : t.visited ? '✓' : t.icon}</span>
-                      <span style={{ fontSize: 11, fontWeight: 800, color: '#0f172a' }}>{t.landmark}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div
-                style={{
-                  background: '#f8fafc',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: 10,
-                  padding: 8,
-                  maxHeight: 96,
-                  overflowY: 'auto',
-                  fontSize: 12,
-                }}
-              >
-                {cityTour.logs.map((ln, i) => (
-                  <div key={i}>{ln}</div>
-                ))}
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                {cityTour.stepsLeft === 6 && (
-                  <button
-                    className="btn btn-sm btn-light"
-                    onClick={() => setCityTour(null)}
-                  >
-                    取消返回（不消耗次数）
-                  </button>
-                )}
-                <button
-                  className="btn btn-sm btn-green"
-                  onClick={() => {
-                    if (tourClaimingRef.current) return;
-                    tourClaimingRef.current = true;
-                    const summary = applyCityTourRewards(state, cityTour);
-                    audioEngine.playSfx('levelup');
-                    setCityTour(null);
-                    onUpdateState();
-                    onNotify(summary);
-                  }}
-                >
-                  {cityTour.finished ? '🎉 满载返校领取奖励' : '提前结束并带回当前收获'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

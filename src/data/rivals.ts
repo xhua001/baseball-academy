@@ -1,3 +1,15 @@
+import { RIVAL_CHARACTERS } from './storyline';
+
+export const LIFELONG_RIVAL_NAMES = new Set(RIVAL_CHARACTERS.map(r => r.name));
+export const isLifelongRivalName = (name: string) => LIFELONG_RIVAL_NAMES.has(name.trim());
+export const isLifelongRivalSchool = (id: string) =>
+  RIVAL_CHARACTERS.some(r => [r.schoolId, r.id, r.code.toLowerCase()].includes(id));
+
+export function getLockedRivalAce(school: RivalSchoolDef) {
+  const ace = RIVAL_CHARACTERS.find(r => r.schoolId === school.id || r.name === school.aceName.trim());
+  return ace && { ...ace, velocity: school.aceVelocity } as const;
+}
+
 import { Player, Position, Rarity, RivalSchoolDef, TrainingPointType } from '../engine/types';
 import { HAIR_COLORS } from './traits';
 import {
@@ -395,6 +407,7 @@ export function generateRecruitCandidatesForRival(
   uniformId: string,
   tournamentRound?: 1 | 2 | 3 | 4 | 5
 ): Player[] {
+  const locked = getLockedRivalAce(rival);
   const seed = hashString(rival.id);
   const base = Math.max(40, Math.min(92, rival.teamRating));
   const rarity: Rarity = base >= 82 ? 'SSR' : base >= 62 ? 'SR' : 'R';
@@ -416,7 +429,8 @@ export function generateRecruitCandidatesForRival(
 
   const aceCandidate: Player = {
     id: `recruit_${rival.id}_ace`,
-    name: rival.aceName,
+    name: locked ? ['程远航', '杜旭', '严浩宇', '许磊'][seed % 4] : rival.aceName,
+    recruitable: true,
     gender: 'male',
     grade: base >= 76 ? 2 : 1,
     isProtagonist: false,
@@ -435,7 +449,7 @@ export function generateRecruitCandidatesForRival(
       speed: clamp(base * 0.78),
       defense: clamp(base * 0.85),
       arm: clamp(base * 0.96),
-      velocity: Math.min(163, Math.max(124, rival.aceVelocity)),
+      velocity: Math.min(163, Math.max(124, rival.aceVelocity - (locked ? 5 : 0))),
       control: clamp(base + 4),
       breaking: clamp(base + 3),
       stamina: clamp(base + 5),
@@ -455,7 +469,7 @@ export function generateRecruitCandidatesForRival(
     y: 6,
     targetX: 6,
     targetY: 6,
-    activityText: '新加盟王牌',
+    activityText: locked ? '二号王牌投手' : '新加盟王牌',
   };
 
   // Candidate 2: Power Slugger / Catcher Core
@@ -591,4 +605,9 @@ export function generateRecruitCandidatesForRival(
   }
 
   return candidates;
+}
+
+// Preserve the original array API for earlier callers.
+export function generateRecruitCandidatesFromRival(...args: Parameters<typeof generateRecruitCandidatesForRival>) {
+  return { candidates: generateRecruitCandidatesForRival(...args), lockedRivalAce: getLockedRivalAce(args[0]) };
 }

@@ -29,6 +29,7 @@ export interface CampusInteractionState {
   relocatingUid: string | null;
   hoverGrid: { gx: number; gy: number } | null;
   selectedFacilityUid: string | null;
+  completion?: { uid: string; at: number };
 }
 
 const TILE_W = 64;
@@ -555,6 +556,36 @@ export function renderIsometricCampus(
     }
   }
   drawSeasonalWeather(ctx, width, height, state.weather, timeSec, scene);
+
+  const completion = inter.completion;
+  if (completion && timeSec - completion.at < 2.3) {
+    const center = (f: PlacedFacility) => {
+      const d = FACILITY_MAP[f.defId];
+      return gridToScreen(f.gx + d.width / 2, f.gy + d.height / 2, cam, width, height);
+    };
+    const built = state.facilities.find(f => f.uid === completion.uid);
+    if (built) {
+      const { sx, sy } = center(built);
+      const t = (timeSec - completion.at) / 2.3;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - t * t);
+      ctx.strokeStyle = '#ffdf58';
+      ctx.lineWidth = 3;
+      ctx.shadowColor = '#f59e0b';
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, 44 * cam.zoom, 22 * cam.zoom, 0, 0, Math.PI * 2);
+      for (const ac of state.activeCombos.filter(c => c.participantUids.includes(built.uid))) {
+        for (const f of state.facilities.filter(f => ac.participantUids.includes(f.uid))) {
+          const target = center(f);
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(target.sx, target.sy);
+        }
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
 
   // Placement / Relocation Ghost Preview + Golden Combo Preview Links (P2)
   const ghostDefId =
