@@ -1,3 +1,4 @@
+import { getShopCost } from './coachTalentEngine';
 import type { EquipmentDef, GameState, Player, PlayerStats } from './types';
 import { EQUIPMENT_MAP, EQUIPMENTS } from '../data/traits';
 import { FACILITY_MAP } from '../data/facilities';
@@ -13,14 +14,33 @@ export function availableCount(state: GameState, id: string) {
 // Old saves granted a model licence, sometimes shared by the whole team. Keep
 // those worn copies (including heirlooms) but do not mint further unique items.
 export function hydrateEquipmentStock(state: GameState) {
-  state.inventoryEquipment ??= [];
-  const stock = state.equipmentStock ?? {};
-  const worn = state.roster.flatMap(p => p.equipmentIds ??= []);
-  for (const id of new Set([...state.inventoryEquipment, ...worn, ...Object.keys(stock)])) {
-    const previous = Number.isSafeInteger(stock[id]) ? stock[id] : 0;
-    stock[id] = Math.max(state.inventoryEquipment.includes(id) ? 1 : 0, equippedCount(state, id), previous);
+  const inventory = new Set(Array.isArray(state.inventoryEquipment) ? state.inventoryEquipment : []);
+  const worn = new Map<string, number>();
+  for (const player of state.roster) {
+    const ids = new Set(Array.isArray(player.equipmentIds) ? player.equipmentIds : []);
+    const slots = { bat: 1, glove: 1, cleats: 1, charm: 5 };
+    player.equipmentIds = [];
+    for (const id of ids) {
+      const item = EQUIPMENT_MAP.get(id);
+      if (!item) continue;
+      // Return excess items to storage, preserving one copy per former owner.
+      worn.set(id, (worn.get(id) ?? 0) + 1);
+      if (slots[item.slot] > 0) {
+        slots[item.slot]--;
+        player.equipmentIds.push(id);
+      }
+    }
+  }
+  const previous = state.equipmentStock ?? {};
+  const stock: Record<string, number> = {};
+  for (const id of new Set([...inventory, ...worn.keys(), ...Object.keys(previous)])) {
+    if (!EQUIPMENT_MAP.has(id)) continue;
+    const count = Math.max(inventory.has(id) ? 1 : 0, worn.get(id) ?? 0,
+      Number.isSafeInteger(previous[id]) ? previous[id] : 0);
+    if (count > 0) stock[id] = count;
   }
   state.equipmentStock = stock;
+  state.inventoryEquipment = Object.keys(stock);
 }
 
 export function grantEquipment(state: GameState, id: string, count = 1) {
@@ -55,8 +75,9 @@ export function buyEquipment(state: GameState, id: string): GearChange {
   if (!eq) return { ok: false, error: '未知装备' };
   const locked = equipmentLock(state, eq);
   if (locked) return { ok: false, error: locked };
-  if (state.funds < eq.cost) return { ok: false, error: '经费不足' };
-  state.funds -= eq.cost;
+  const cost = getShopCost(state, eq.cost);
+  if (state.funds < cost) return { ok: false, error: '经费不足' };
+  state.funds -= cost;
   grantEquipment(state, id);
   return { ok: true, summary: eq.name + ' ×1 已入库' };
 }

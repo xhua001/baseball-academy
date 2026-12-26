@@ -27,7 +27,7 @@ function drawPage(canvas: HTMLCanvasElement, issue: NewspaperIssue, photo?: HTML
   ctx.fillStyle = red;
   ctx.fillRect(40, 34, 1120, 9);
   text('申 江 青 春 体 坛', 40, 127, 80, 810);
-  text(`第 ${issue.number} 期   /   高${issue.year} · ${issue.month}月`, 840, 109, 30, 320, red);
+  text(`第 ${issue.number} 期   /   第${issue.year}学年 · ${issue.month}月`, 840, 109, 30, 320, red);
   ctx.fillRect(40, 155, 1120, 3);
   text(issue.headline, 40, 237, 64, 1120);
   if (photo) {

@@ -178,12 +178,18 @@ describe('4.1 legendary skills in match resolution', () => {
     expect(duelEquipment(s, p, match).slugging).toBe(1);
   });
 
-  it('boosts all duel stats and triggers Zone on a tied score, even before the seventh', () => {
+  it('boosts a tied duel before the seventh without spending Zone on the first pitch', () => {
     const { s, p, match } = fixture();
     p.equipmentIds = ['heirloom_zhixia'];
     const stats = getEffectiveStats(p);
     const boost = duelEquipment(s, p, match);
-    for (const key of Object.keys(stats) as (keyof typeof stats)[]) expect(boost.stats[key]).toBeCloseTo(stats[key] * 1.16);
+    for (const key of Object.keys(stats) as (keyof typeof stats)[]) {
+      const expected = key === 'velocity' ? Math.min(168, 108 + (stats.velocity - 108) * 1.16) : stats[key] * 1.16;
+      expect(boost.stats[key]).toBeCloseTo(expected);
+    }
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    stepMatchPlateAppearance(match, s, null, true);
+    expect(match.zone.turnsRemaining[p.id]).toBeUndefined();
     stepMatchPlateAppearance(match, s, null, true);
     expect(match.zone.turnsRemaining[p.id]).toBe(2);
   });
@@ -193,7 +199,7 @@ describe('4.1 legendary skills in match resolution', () => {
     p.equipmentIds = ['heirloom_zhaoning'];
     const gear = duelEquipment(s, p, match);
     expect(gear.opponent).toBe(82);
-    expect(gear.stats.velocity).toBeCloseTo(getEffectiveStats(p).velocity * 1.18);
+    expect(gear.stats.velocity).toBeCloseTo(Math.min(168, 108 + (getEffectiveStats(p).velocity - 108) * 1.18));
     expect(gear.stats.power).toBeCloseTo(getEffectiveStats(p).power * 1.18);
     p.equipmentIds = [];
     expect(duelEquipment(s, p, match).opponent).toBe(88);
@@ -206,13 +212,19 @@ describe('4.1 legendary skills in match resolution', () => {
     const roll = vi.spyOn(Math, 'random').mockReturnValueOnce(0.99).mockReturnValue(0);
     stepMatchPlateAppearance(match, s, 'change_pitcher', true);
     expect(match.pitcherId).toBe(relief.id);
-    expect(relief.seasonStats?.strikeouts).toBe(1);
+    expect(match.boxScore.pitchers[relief.id].strikeouts).toBe(1);
+    expect(relief.seasonStats?.strikeouts ?? 0).toBe(0);
+    expect(relief.careerStrikeouts).toBe(0);
     roll.mockReturnValue(0);
     match.isTop = false;
     stepMatchPlateAppearance(match, s, null, true);
+    expect(match.boxScore.batters[p.id]).toMatchObject({ hr: 1, hits: 1 });
+    expect(p.seasonStats?.hits ?? 0).toBe(0);
+    expect([p.careerHits, p.careerHR]).toEqual([0, 0]);
     match.playerWon = true;
     applyMatchRewards(s, match);
     expect(p.seasonStats).toMatchObject({ hr: 1, hits: 1, gamesPlayed: 1, wins: 1 });
-    expect(relief.seasonStats).toMatchObject({ gamesPlayed: 1, wins: 1 });
+    expect(relief.seasonStats).toMatchObject({ strikeouts: 1, gamesPlayed: 1, wins: 1 });
+    expect([p.careerHits, p.careerHR, relief.careerStrikeouts]).toEqual([1, 1, 1]);
   });
 });

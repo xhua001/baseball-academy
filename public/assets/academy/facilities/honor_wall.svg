@@ -2,7 +2,7 @@
 <path fill="#38425a" opacity=".34" d="M0 51 34 34 68 51 34 70Z"/>
 <path fill="#e8c599" stroke="#5d4642" d="M3 48 34 33 65 48 65 53 34 68 3 53Z"/>
 <path fill="#fff4d2" d="M3 48 34 33 65 48 34 63Z"/>
-<g transform="matrix(1 .5 0 1 8 1)" stroke="#522930" stroke-linejoin="round">
+<g transform="matrix(.56 .28 0 .69 17.5 12)" stroke="#522930" stroke-linejoin="round">
 <path fill="#713435" d="M0 8 9 0 54 0 54 35 45 44 0 44Z"/>
 <path fill="#9b4638" d="M0 8H45V44H0Z"/>
 <path fill="#ffcf66" d="M-2 7 9 -1 56 -1 46 8 -2 8Z"/>

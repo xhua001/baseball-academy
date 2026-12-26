@@ -1,7 +1,8 @@
+import { getCoachTalentBonuses, getTrainingFatigue } from './coachTalentEngine';
 import { GameState, SponsorDef, SponsorState, TrainingPointType } from './types';
 import { CLUB_ACTIVITY_MAP, SPONSORS, SPONSOR_MAP } from '../data/sponsors';
 import { addManagerAffection } from './managerEngine';
-import { getStatCapsForPlayer } from './progressionEngine';
+import { getStatCapsForPlayer, growStat } from './progressionEngine';
 
 export const MAX_ACTIVITIES_PER_MONTH = 2;
 
@@ -97,7 +98,8 @@ export function cancelSponsor(
 }
 
 export function sponsorshipMultiplier(state: GameState) {
-  return state.roster.some(p => p.equipmentIds.includes('heirloom_yuzhi')) ? 1.25 : 1;
+  const active = state.roster.some(p => p.equipmentIds.includes('heirloom_yuzhi'));
+  return active ? 1 + 0.25 * getCoachTalentBonuses(state).heirloomMultiplier : 1;
 }
 
 export function computeMonthlySponsorSummary(state: GameState): {
@@ -233,8 +235,9 @@ export function runClubActivity(
 
   // Apply fatigue delta across roster
   if (def.fatigueDelta !== 0) {
+    const fatigue = activityId === 'act_beach_camp' ? getTrainingFatigue(state, def.fatigueDelta) : def.fatigueDelta;
     for (const p of state.roster) {
-      p.fatigue = Math.max(0, Math.min(100, p.fatigue + def.fatigueDelta));
+      p.fatigue = Math.max(0, Math.min(100, p.fatigue + fatigue));
     }
   }
 
@@ -265,11 +268,11 @@ export function runClubActivity(
     summary = '📖 学霸互助会效率拉满！全队学力 +8，战术点 +10！';
   } else if (activityId === 'act_beach_camp') {
     for (const p of state.roster) {
-      const { statCap: cap } = getStatCapsForPlayer(p);
-      p.stats.power = Math.min(cap, p.stats.power + 2);
-      p.stats.contact = Math.min(cap, p.stats.contact + 2);
-      p.stats.control = Math.min(cap, p.stats.control + 2);
-      p.stats.stamina = Math.min(cap, p.stats.stamina + 2);
+      const { statCap: cap } = getStatCapsForPlayer(p, state);
+      p.stats.power = growStat(p.stats.power, 2, cap);
+      p.stats.contact = growStat(p.stats.contact, 2, cap);
+      p.stats.control = growStat(p.stats.control, 2, cap);
+      p.stats.stamina = growStat(p.stats.stamina, 2, cap);
     }
     state.points.stamina += 20;
     summary = '⛺ 海滨强化合宿突破极限！全员力量/巧打/控球/体力 +2，体能点 +20！';
@@ -299,6 +302,15 @@ export function runClubActivity(
 /**
  * Returns unfinished official/scheduled matches in the current month for the End-of-Month Guard.
  */
+export function isU18Pending(state: GameState): boolean {
+  return !state.freePlayMode && state.year === 3 && state.month === 8 && !state.u18WorldCupWon;
+}
+
+export function canDeferGraduationAwards(state: GameState): boolean {
+  return !state.freePlayMode && state.year === 3 && state.month === 8 &&
+    (isU18Pending(state) || state.activeBracket?.status === 'in_progress' || !state.matchThisMonthDone);
+}
+
 export function getPendingMatchesForCurrentMonth(state: GameState): string[] {
   const pending: string[] = [];
   if (state.activeBracket && state.activeBracket.status === 'in_progress') {
@@ -315,8 +327,9 @@ export function getPendingMatchesForCurrentMonth(state: GameState): string[] {
           : state.month === 5
             ? '5月全国春季锦标赛'
             : '8月全国夏季总决赛';
-    pending.push(`高${state.year}年 ${label}`);
+    pending.push(`第${state.year}学年 ${label}`);
   }
+  if (isU18Pending(state)) pending.push('U18 世界大赛（尚未夺冠 · 可争取隐藏合照）');
   const monthScheduled = (state.scheduledMatches || []).filter(
     (m) => m.year === state.year && m.month === state.month && m.status === 'scheduled'
   );

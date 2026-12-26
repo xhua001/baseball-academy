@@ -1,9 +1,13 @@
 import { RivalBadge } from './RivalBadge';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { MatchCutinEvent } from '../engine/animationV4';
+import { shouldShowHomeRunPortrait, type MatchCutinEvent } from '../engine/animationV4';
 import { MatchCutinOverlay } from './MatchCutinOverlay';
-import { GameState, MatchState, MatchTactic } from '../engine/types';
+import { getCoachTalentBonuses } from '../engine/coachTalentEngine';
+import { ClutchDuelMinigame } from './ClutchDuelMinigame';
+import { MatchBoxScoreModal } from './MatchBoxScoreModal';
+import { ClutchDuelOutcome, GameState, MatchState, MatchTactic } from '../engine/types';
 import {
+  hasSummerGuard,
   stepMatchPlateAppearance,
   TACTIC_META,
 } from '../engine/matchEngine';
@@ -19,6 +23,7 @@ interface Props {
   gameState: GameState;
   initialMatch: MatchState;
   reducedMotion?: boolean;
+  clutchManualEnabled?: boolean;
   onFinishMatch: (finalMatch: MatchState) => void;
 }
 
@@ -43,13 +48,17 @@ export const MatchView: React.FC<Props> = ({
   gameState,
   initialMatch,
   reducedMotion = false,
+  clutchManualEnabled = true,
   onFinishMatch,
 }) => {
   const [match, setMatch] = useState<MatchState>(() => ({ ...initialMatch }));
+  const [showBox, setShowBox] = useState(false);
   const [showLogInClutch, setShowLogInClutch] = useState(false);
   const [hrOverlay, setHrOverlay] = useState<HrAnimPayload | null>(null);
   const [fastballOverlay, setFastballOverlay] = useState<FastballAnimPayload | null>(null);
   const rivalChar = getRivalForSchool(initialMatch.rival.id);
+  const rivalMusic = !!rivalChar || !!initialMatch.rival.proWorldAce;
+  const { zoneTurns, cheerMaxTriggers } = getCoachTalentBonuses(gameState);
   const [showRivalFaceOff, setShowRivalFaceOff] = useState(!reducedMotion && !!rivalChar);
   const [cutin, setCutin] = useState<MatchCutinEvent | null>(null);
   const dismissCutin = useCallback(() => setCutin(null), []);
@@ -61,7 +70,13 @@ export const MatchView: React.FC<Props> = ({
   const presentPlay = (next: MatchState) => {
     const anim = next.lastPlayAnim;
     // Prompts and intentional walks can retain the previous play's animation.
-    const newPlay = anim !== matchRef.current.lastPlayAnim && !next.pausedForClutch;
+    const newPlay = anim !== matchRef.current.lastPlayAnim && !next.pausedForClutch && !next.clutchDuel;
+    const win = next.finished && next.playerWon;
+    const ending = win ? (matchMusic(next, rivalMusic, gameState.activeBracket?.currentRound) === 'victory'
+      ? 'champion' : 'victory') : undefined;
+    if (next.lastVoiceCue) void audioEngine.playVoice(next.lastVoiceCue, ending ?? (next.zoneAwakened ? 'zone_awake' : undefined));
+    else if (ending) void audioEngine.playVoice(ending);
+    else if (next.zoneAwakened) void audioEngine.playVoice('zone_awake');
     if (newPlay) {
       if (anim.type === 'hr') audioEngine.playSfx('hr');
       else if (anim.type === 'hit') audioEngine.playSfx('bat');
@@ -69,9 +84,9 @@ export const MatchView: React.FC<Props> = ({
     }
     if (reducedMotion) return;
     // Keep the signature v3 portrait sequences, with one presentation per play.
-    const soloStar = newPlay && anim.type === 'hr' && anim.runsScored === 1 && anim.isPlayerHit
-      && gameState.roster.some(p => p.id === anim.batterId && (p.isProtagonist || p.isEasterEggSSR));
-    if (next.lastCutin && !soloStar && !(newPlay && anim.isSonicAce)) {
+    const starBatter = anim.type === 'hr' &&
+      gameState.roster.some(p => p.id === anim.batterId && (p.isProtagonist || p.isEasterEggSSR));
+    if (next.lastCutin && !(newPlay && shouldShowHomeRunPortrait(anim, starBatter))) {
       cutinKey.current++;
       setCutin(next.lastCutin);
       if (next.lastCutin.kind === 'magic_pitch') audioEngine.playSfx('fastball');
@@ -88,7 +103,7 @@ export const MatchView: React.FC<Props> = ({
         batterName: anim.batterName || '强打者',
         runsScored: anim.runsScored ?? 1,
         isPlayerHit: anim.isPlayerHit ?? true,
-        isGrandSlam: anim.isGrandSlam,
+        isGrandSlam: anim.isGrandSlam || anim.runsScored === 4,
       });
     } else if (anim.isPowerFastball && (anim.pitchVelocity ?? 0) >= 150) {
       dismissCutin();
@@ -119,14 +134,23 @@ export const MatchView: React.FC<Props> = ({
   }, [match.finished, match.playerWon]);
 
   useEffect(() => {
-    if (rivalChar) audioEngine.playSfx('rival_sting');
+    if (rivalChar) {
+      audioEngine.playSfx('rival_sting');
+      void audioEngine.playVoice('rival_duel', 'play_ball');
+    } else void audioEngine.playVoice('play_ball');
+    return () => audioEngine.stopVoice();
   }, [rivalChar]);
 
-  const music = matchMusic(match, !!rivalChar, gameState.activeBracket?.currentRound);
+  useEffect(() => {
+    if (match.clutchDuel) void audioEngine.playVoice('clutch_time');
+  }, [match.clutchDuel]);
+
+  const music = match.clutchDuel ? 'clutch' : matchMusic(match, rivalMusic, gameState.activeBracket?.currentRound);
   useEffect(() => { audioEngine.startBgm(music); }, [music]);
 
   // Canvas render loop
   useEffect(() => {
+    if (showBox || match.clutchDuel) return;
     let raf = 0;
     const render = (now: number) => {
       const canvas = canvasRef.current;
@@ -142,20 +166,21 @@ export const MatchView: React.FC<Props> = ({
             canvas.height = height;
           }
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          renderMatchDiamond(ctx, width / dpr, height / dpr, matchRef.current, now / 1000);
+          renderMatchDiamond(ctx, width / dpr, height / dpr, matchRef.current, now / 1000, reducedMotion);
         }
       }
       raf = requestAnimationFrame(render);
     };
     raf = requestAnimationFrame(render);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [reducedMotion, match.clutchDuel, showBox]);
 
-  // Auto-step timer (pauses cleanly while full-screen HR, Fastball, or Rival Face-Off animation is playing)
+  // Let each presentation finish before advancing the score.
   useEffect(() => {
     if (
-      match.finished ||
+      showBox || match.clutchDuel || match.finished ||
       match.pausedForClutch ||
+      cutin ||
       hrOverlay ||
       fastballOverlay ||
       showRivalFaceOff
@@ -164,26 +189,34 @@ export const MatchView: React.FC<Props> = ({
     }
     const delay = match.speed === 4 ? 220 : match.speed === 2 ? 480 : 900;
     const timer = window.setTimeout(() => {
-      const next = stepMatchPlateAppearance({ ...matchRef.current }, gameState, null, false, reducedMotion);
+      const next = stepMatchPlateAppearance({ ...matchRef.current }, gameState, null, false, reducedMotion, undefined, { clutchManualEnabled });
       presentPlay(next);
       setMatch({ ...next });
     }, delay);
     return () => clearTimeout(timer);
-  }, [match, gameState, hrOverlay, fastballOverlay, showRivalFaceOff, reducedMotion]);
+  }, [match, gameState, cutin, hrOverlay, fastballOverlay, showRivalFaceOff, reducedMotion, showBox, clutchManualEnabled]);
 
   const handleChooseTactic = (tactic: MatchTactic) => {
     audioEngine.playSfx('click');
-    const next = stepMatchPlateAppearance({ ...matchRef.current }, gameState, tactic, true, reducedMotion);
+    const next = stepMatchPlateAppearance({ ...matchRef.current }, gameState, tactic, true, reducedMotion, undefined, { clutchManualEnabled });
     presentPlay(next);
     setMatch({ ...next });
+  };
+
+  const handleDuel = (result?: ClutchDuelOutcome) => {
+    if (!matchRef.current.clutchDuel) return;
+    audioEngine.stopVoice();
+    const next = stepMatchPlateAppearance({ ...matchRef.current }, gameState, null, true, reducedMotion, result);
+    presentPlay(next);
+    setMatch(next);
   };
 
   const handleSkipToClutchOrEnd = () => {
     audioEngine.playSfx('click');
     let cur = { ...matchRef.current };
     let safety = 0;
-    while (!cur.finished && !cur.pausedForClutch && safety < 140) {
-      cur = stepMatchPlateAppearance(cur, gameState, null, false, reducedMotion);
+    while (!cur.finished && !cur.pausedForClutch && !cur.clutchDuel && safety < 140) {
+      cur = stepMatchPlateAppearance(cur, gameState, null, false, reducedMotion, undefined, { clutchManualEnabled });
       safety++;
     }
     dismissCutin();
@@ -192,6 +225,13 @@ export const MatchView: React.FC<Props> = ({
   };
 
   const clutch = match.pausedForClutch;
+  const proMatch = match.rival.proWorldAce;
+  const firstClear = proMatch && match.playerWon &&
+    !gameState.proChallenge.clearedStageIds.some(id => id === match.rival.id);
+  const resultMessage = proMatch
+    ? firstClear ? '💎 首次制霸！领取职业殿堂奖励。'
+      : match.playerWon ? '再次获胜！首通奖励已领取。' : '本次挑战未过关，可以再次挑战。'
+    : match.playerWon ? '🎉 胜利属于我们！点击右侧结算奖励！' : '💪 虽败犹荣，积累经验回去继续特训！';
   const showingTacticsMobile = Boolean(clutch && !showLogInClutch);
   const totalInnings = Math.max(
     9,
@@ -288,7 +328,12 @@ export const MatchView: React.FC<Props> = ({
 
         {/* Spirit Gauge & Speed */}
         <div className="match-tools">
+          <button className="btn btn-sm btn-light" onClick={() => setShowBox(true)}>📊 技术统计</button>
           <div className="match-spirit-box">
+            {hasSummerGuard(gameState) && (
+              <div style={{ fontSize: 9, color: '#bef264', whiteSpace: 'nowrap' }}
+                title="换边士气保底 45，落后再回 8（至 59）">🍋 盛夏永动庇佑</div>
+            )}
             <div style={{ fontSize: 10, color: '#fde047', fontWeight: 700 }}>
               🔥 士气 {match.spiritGauge}%
             </div>
@@ -330,7 +375,7 @@ export const MatchView: React.FC<Props> = ({
           {match.duelDisplay && !cutin && !hrOverlay && !fastballOverlay && (
             <div key={match.duelDisplay.sequence} className={`duel-flash${reducedMotion ? '' : ' animate'}`}>
               {match.duelDisplay.player}
-              {!!match.duelDisplay.turns && <b>⚡ 极意 +20% · 第 {4 - match.duelDisplay.turns}/3 回合</b>}
+              {!!match.duelDisplay.turns && <b>⚡ 极意 +20% · 第 {zoneTurns + 1 - match.duelDisplay.turns}/{zoneTurns} 回合</b>}
               {match.duelDisplay.move && <strong>「{match.duelDisplay.move}」</strong>}
               {match.duelDisplay.combo && <strong>合体技 · {match.duelDisplay.combo}</strong>}
             </div>
@@ -416,6 +461,7 @@ export const MatchView: React.FC<Props> = ({
                         <div className="clutch-tactic-title">
                           {isRec ? '⭐ ' : ''}
                           {meta.name}
+                          {t === 'manager_cheer' && <> · 剩 {cheerMaxTriggers - (match.managerCheerCount ?? 0)} 次</>}
                         </div>
                         <div className="clutch-tactic-desc">{meta.desc}</div>
                       </button>
@@ -513,9 +559,7 @@ export const MatchView: React.FC<Props> = ({
           }}
         >
           {match.finished
-            ? match.playerWon
-              ? '🎉 胜利属于我们！点击右侧结算奖励！'
-              : '💪 虽败犹荣，积累经验回去继续特训！'
+            ? resultMessage
             : clutch
               ? '⚡ 请在战术指令区选择本打席策略（球场视野全程保留）'
               : '常规回合自动推进，关键局数将自动暂停交由你指挥'}
@@ -527,12 +571,20 @@ export const MatchView: React.FC<Props> = ({
             </button>
           )}
           {match.finished && (
+            <button className="btn btn-light" onClick={() => setShowBox(true)}>📊 技术统计</button>
+          )}
+          {match.finished && (
             <button className="btn btn-gold" onClick={() => onFinishMatch(match)}>
-              🏆 结算比赛奖励并返回校园
+              {proMatch ? firstClear ? '💎 领取首通奖励' : '结束挑战' : '🏆 结算比赛奖励并返回校园'}
             </button>
           )}
         </div>
       </div>
+
+      {match.clutchDuel && <ClutchDuelMinigame state={gameState} match={match}
+        duel={match.clutchDuel} onResolve={handleDuel} />}
+      {showBox && <MatchBoxScoreModal match={match} schoolName={gameState.schoolName}
+        onClose={() => setShowBox(false)} />}
 
       {/* Pre-Match Lifelong Rival Face-Off Overlay */}
       {showRivalFaceOff && rivalChar && (

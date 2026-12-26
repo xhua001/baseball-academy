@@ -1,3 +1,13 @@
+import { FreshmanDraftModal } from './components/FreshmanDraftModal';
+import { AlumniCoachModal } from './components/AlumniCoachModal';
+import { CoachTalentModal } from './components/CoachTalentModal';
+import { ProChallengeModal } from './components/ProChallengeModal';
+import { getAvailableCoachTalentPoints } from './engine/coachTalentEngine';
+import { applyProChallengeVictory, buildLegendDreamTeamRoster, completeFreshmanDraft,
+  enterDynastyMode, isProChallengeUnlocked } from './engine/dynastyEngine';
+import type { ProWorldTeam } from './data/proWorldTeams';
+import './components/v5Dynasty.css';
+import { RivalBadge } from './components/RivalBadge';
 import { isAwardsDue, claimAnnualAwards } from './engine/awardsEngine';
 import { syncHonorWall } from './engine/honorWallStore';
 import { HonorWallModal } from './components/HonorWallModal';
@@ -25,6 +35,7 @@ import {
   advanceOneMonth,
   applyRandomEventChoice,
   computeGraduationReport,
+  finishGraduation,
   createNewGameState,
   expandCampus,
   getScheduledMatchForMonth,
@@ -35,7 +46,9 @@ import {
   trainPlayerWithPoints,
 } from './engine/seasonEngine';
 import {
+  canDeferGraduationAwards,
   getPendingMatchesForCurrentMonth,
+  isU18Pending,
 } from './engine/managementEngine';
 import {
   completeStoryNode,
@@ -55,9 +68,9 @@ import { DateHubModal } from './components/DateHubModal';
 import { AllStarModal } from './components/AllStarModal';
 import { NewspaperArchiveModal } from './components/NewspaperArchiveModal';
 import { isAllStarWeekendReady, updateNationalRankings } from './engine/v4GameplayEngine';
-import { HEROINE_IDS, HEROINES } from './data/heroinesV4';
+import { HEROINE_IDS } from './data/heroinesV4';
 import { earnedMemorials } from './data/romanceGallery';
-import { chosenHeroine, legacyManager, triggerHeroineChapter } from './engine/romanceEngine';
+import { triggerHeroineChapter } from './engine/romanceEngine';
 import { getUnlockedCgIds, unlockMemorialCg } from './engine/v3MinigamesEngine';
 import { applyMatchRewards, createMatchState } from './engine/matchEngine';
 import {
@@ -66,7 +79,6 @@ import {
   loadNewGamePlusData,
   loadSettings,
   saveGameToSlot,
-  saveGraduationToNewGamePlus,
   saveSettings,
   SaveSlotId,
 } from './engine/saveManager';
@@ -84,7 +96,7 @@ import { FACILITY_MAP } from './data/facilities';
 import { COMBO_MAP } from './data/combos';
 import { MANAGER_MAP } from './data/managers';
 import { RIVAL_SCHOOLS, generateRecruitCandidatesFromRival } from './data/rivals';
-import { HEIRLOOM_BY_HEROINE, TRAITS } from './data/traits';
+import { TRAITS } from './data/traits';
 import { ManagerPortrait } from './renderer/animeArt';
 import { TitleScreen } from './components/TitleScreen';
 import { ProtagonistCreator } from './components/ProtagonistCreator';
@@ -129,6 +141,7 @@ const WEATHER_ICON: Record<GameState['weather'], string> = {
 export const App: React.FC = () => {
   const [screen, setScreen] = useState<ScreenMode>('title');
   const [state, setState] = useState<GameState | null>(null);
+  const proSession = useRef<{ team: ProWorldTeam; game: GameState } | null>(null);
   const [activeMatch, setActiveMatch] = useState<MatchState | null>(null);
   const [ngPlus, setNgPlus] = useState<NewGamePlusData>(() => loadNewGamePlusData());
   useEffect(() => { syncHonorWall(undefined, ngPlus.heirloomEquipmentIds); }, [ngPlus]);
@@ -151,6 +164,7 @@ export const App: React.FC = () => {
     | 'camp'
     | 'world_cup'
     | 'awards'
+    | 'talent' | 'alumni' | 'pro'
     | 'wall'
     | 'cg_gallery'
     | 'date_hub'
@@ -215,7 +229,7 @@ export const App: React.FC = () => {
     oy: 0,
   });
 
-  const [inter, setInter] = useState<CampusInteractionState>({
+  const [inter, setInter] = useState<CampusInteractionState & { singleMove?: boolean }>({
     buildDefId: null,
     blueprintMode: false,
     relocatingUid: null,
@@ -302,13 +316,14 @@ export const App: React.FC = () => {
     if (screen === 'match') return;
     if (screen !== 'campus') return audioEngine.startBgm('title');
     if (openModal === 'world_cup' || openModal === 'date_hub') return;
+    if (activeStoryModal) return audioEngine.startBgm('story', true);
+    if (pendingRecruit) return audioEngine.startBgm('campus');
     if (openModal === 'epilogue' || (openModal === 'bracket' && state?.activeBracket?.status === 'champion')) {
       return audioEngine.startBgm('victory');
     }
     if (state?.graduated) return audioEngine.startBgm('graduation');
-    if (activeStoryModal) return audioEngine.startBgm('story', true);
     audioEngine.startBgm(openModal === 'camp' ? 'camp' : 'campus');
-  }, [screen, openModal, activeStoryModal, state?.graduated, state?.activeBracket?.status]);
+  }, [screen, openModal, activeStoryModal, pendingRecruit, state?.graduated, state?.activeBracket?.status]);
 
   // Campus render & real-time loop (respects 30/60fps cap)
   useEffect(() => {
@@ -331,7 +346,7 @@ export const App: React.FC = () => {
       // Move chibi players
       const paused =
         st.gameSpeed === 0 || !!st.expedition ||
-        st.graduated ||
+        st.graduated || st.dynasty.pendingDraftProspects.length > 0 ||
         openModal !== null ||
         eventQueue.length > 0 ||
         scheduledReminderRef.current !== null ||
@@ -339,8 +354,7 @@ export const App: React.FC = () => {
         pendingRecruitRef.current !== null ||
         activeStoryModalRef.current !== null ||
         interRef.current.blueprintMode ||
-        interRef.current.buildDefId !== null ||
-        interRef.current.selectedFacilityUid !== null;
+        interRef.current.buildDefId !== null;
 
       if (!paused) {
         stepCampusChibiMovement(st, dtSec);
@@ -445,6 +459,7 @@ export const App: React.FC = () => {
   }, [screen, settings.fpsCap, settings.reducedMotion, openModal, eventQueue.length]);
 
   const resetSessionUiState = () => {
+    proSession.current = null;
     hasAutoFittedRef.current = false;
     monthEndWarnedMonthRef.current = -1;
     activeMatchPeriodRef.current = undefined;
@@ -693,7 +708,8 @@ export const App: React.FC = () => {
       if (res.ok) {
         audioEngine.playSfx('build');
         setState({ ...state });
-        setInter((cur) => ({ ...cur, relocatingUid: null, hoverGrid: null }));
+        setInter(cur => ({ ...cur, relocatingUid: null, hoverGrid: null,
+          blueprintMode: cur.blueprintMode && !cur.singleMove, singleMove: false }));
         showToast('建筑已移动至新位置！');
       } else {
         showToast('该位置无法放置');
@@ -730,6 +746,7 @@ export const App: React.FC = () => {
     return (
       <>
         <TitleScreen
+          reducedMotion={settings.reducedMotion}
           saveSlots={saveSlots}
           ngPlus={ngPlus}
           onStartNew={() => setScreen('create')}
@@ -756,10 +773,27 @@ export const App: React.FC = () => {
   if (screen === 'match' && state && activeMatch) {
     return (
       <MatchView
-        gameState={state}
+        clutchManualEnabled={settings.clutchManualEnabled}
+        gameState={proSession.current?.game ?? state}
         reducedMotion={settings.reducedMotion}
         initialMatch={activeMatch}
         onFinishMatch={(finalMatch) => {
+          // An exhibition never consumes the campus schedule or its tournament rewards.
+          if (finalMatch.rival.proWorldAce) {
+            const session = proSession.current;
+            if (!session || session.team.id !== finalMatch.rival.id) return;
+            proSession.current = null;
+            const result = finalMatch.playerWon ? applyProChallengeVictory(state, session.team.id) : null;
+            const saved = saveGameToSlot('auto', state);
+            setSaveSlots(listSaveSlots());
+            setState({ ...state });
+            setActiveMatch(null);
+            setScreen('campus');
+            setOpenModal(result?.ok && session.team.id === 'pro_legends' ? 'newspaper' : 'pro');
+            showToast(!saved ? '自动保存失败，请手动存档。' : result?.summary ??
+              (finalMatch.playerWon ? '再战获胜，首通奖励已领取。' : '挑战结束，调整阵容再来！'));
+            return;
+          }
           const playedPeriod = activeMatchPeriodRef.current;
           activeMatchPeriodRef.current = undefined;
           const reward = applyMatchRewards(state, finalMatch, playedPeriod);
@@ -852,6 +886,51 @@ export const App: React.FC = () => {
     : null;
   const gradReport = state.graduated ? computeGraduationReport(state) : null;
 
+  const completeGraduation = (destination: 'free_play' | 'new_game_plus', managerId: string | null) => {
+    const updated = destination === 'free_play'
+      ? enterDynastyMode(state, managerId) : finishGraduation(state, destination, managerId);
+    if (!updated) {
+      showToast('毕业继承保存失败，请检查存储空间后重试。');
+      return;
+    }
+    setNgPlus(updated);
+    if (state.freePlayMode) {
+      setState({ ...state });
+      if (!saveGameToSlot('auto', state)) {
+        showToast('毕业继承已保存，王朝存档写入失败，请手动保存。');
+        return;
+      }
+      setSaveSlots(listSaveSlots());
+    }
+    if (destination === 'free_play') {
+      monthEndWarnedMonthRef.current = -1;
+      setOpenModal(null);
+      showToast('百年王朝开启，欢迎新一届球员！');
+    } else {
+      resetSessionUiState();
+      setState(null);
+      setScreen('create');
+    }
+  };
+
+  const saveDynastyAction = () => {
+    setState({ ...state });
+    if (!saveGameToSlot('auto', state)) showToast('自动保存失败，请在设置中手动保存。');
+    setSaveSlots(listSaveSlots());
+  };
+
+  const launchProMatch = (team: ProWorldTeam, dream: boolean) => {
+    if (state.expedition || !isProChallengeUnlocked(state, team.id) || proSession.current) return;
+    const roster = dream ? buildLegendDreamTeamRoster(state) : structuredClone(state.roster);
+    if (roster.length < 9) return;
+    const game = { ...state, roster, activeBracket: null };
+    proSession.current = { team, game };
+    activeMatchPeriodRef.current = undefined;
+    setActiveMatch(createMatchState(game, team, 'practice', '职业世界联队 · 九局挑战'));
+    setOpenModal(null);
+    setScreen('match');
+  };
+
   const commitAdvanceMonth = (st: GameState) => {
     if (st.expedition) {
       showToast('探险尚未结束，请先完成探险或安全撤离。');
@@ -889,10 +968,10 @@ export const App: React.FC = () => {
 
       {/* TOP HUD BAR */}
       <div className="hud-top">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <span className="hud-pill hud-date-pill" style={{ background: '#f59e0b', color: '#451a03' }}>
             <span>
-              📅 高{state.year}年 {state.month}月·{periodText} ({state.totalMonthsElapsed}/36)
+              📅 {state.dynasty.enabled ? '王朝第' + state.year + '学年' : state.freePlayMode ? '自由经营' : '高' + state.year + '年'} {state.month}月·{periodText} ({state.totalMonthsElapsed}{!state.freePlayMode && '/36'})
             </span>
             <span className="hud-month-bar" aria-hidden="true">
               <span
@@ -901,6 +980,9 @@ export const App: React.FC = () => {
               />
             </span>
           </span>
+          <button className="dynasty-hud" onClick={() => setOpenModal('talent')}>
+            名帅天赋 <b>{getAvailableCoachTalentPoints(state)}</b>
+          </button>
           <span className="hud-pill">{WEATHER_ICON[state.weather]}</span>
           {(() => {
             const campSeason = getCampSeasonForMonth(state.month);
@@ -969,7 +1051,7 @@ export const App: React.FC = () => {
           </button>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <span className="hud-pill" style={{ color: '#fde047' }}>
             💰 ¥{state.funds}
           </span>
@@ -1094,6 +1176,8 @@ export const App: React.FC = () => {
         {selectedFac && !inter.blueprintMode && (
           <div className="hud-card" style={{ width: 195 }}>
             <div style={{ fontWeight: 900, marginBottom: 3 }}>
+              <button className="btn btn-sm btn-light" aria-label="关闭设施卡" style={{ float: 'right' }}
+                onClick={() => setInter(c => ({ ...c, selectedFacilityUid: null }))}>×</button>
               {FACILITY_MAP[selectedFac.defId]?.icon} {FACILITY_MAP[selectedFac.defId]?.name} Lv.
               {selectedFac.level}
             </div>
@@ -1103,7 +1187,7 @@ export const App: React.FC = () => {
             {['honor_wall', 'trophy_hall'].includes(selectedFac.defId) &&
               <button className="btn btn-sm btn-gold" onClick={() => setOpenModal('wall')}>🏛️ 瞻仰学院荣誉墙</button>}
             <button className="btn btn-sm btn-light" onClick={() => {
-              setInter(c => ({ ...c, blueprintMode: true, relocatingUid: selectedFac.uid, selectedFacilityUid: null }));
+              setInter(c => ({ ...c, blueprintMode: true, singleMove: true, relocatingUid: selectedFac.uid, selectedFacilityUid: null }));
               showToast('点击空地免费搬迁');
             }}>免费搬迁</button>
             <div style={{ display: 'flex', gap: 6 }}>
@@ -1186,6 +1270,7 @@ export const App: React.FC = () => {
               setInter((c) => ({
                 ...c,
                 blueprintMode: !c.blueprintMode,
+                singleMove: false,
                 buildDefId: null,
                 relocatingUid: null,
                 selectedFacilityUid: null,
@@ -1259,12 +1344,37 @@ export const App: React.FC = () => {
       </div>
 
       {/* MODALS */}
-      {openModal === 'wall' && <HonorWallModal state={state} onClose={() => setOpenModal(null)} />}
-      {openModal === 'awards' && <AnnualAwardsModal state={state} onClaim={() => {
-        if (!claimAnnualAwards(state)) return;
-        setOpenModal(null);
-        commitAdvanceMonth(state);
+      {state.dynasty.pendingDraftProspects.length > 0 && <FreshmanDraftModal state={state} onSign={ids => {
+        const result = completeFreshmanDraft(state, ids);
+        showToast(result.summary ?? result.error ?? '');
+        if (result.ok) saveDynastyAction();
       }} />}
+      {openModal === 'talent' && <CoachTalentModal state={state} onChange={saveDynastyAction}
+        onNavigate={setOpenModal} onClose={() => setOpenModal(null)}
+        onContinue={() => {
+          if (window.confirm('将结束现有自由经营学期，高三毕业并进入王朝第 4 学年。确认继续？')) {
+            completeGraduation('free_play', null);
+          }
+        }} />}
+      {openModal === 'alumni' && <AlumniCoachModal state={state} onChange={saveDynastyAction}
+        onBack={() => setOpenModal('talent')} />}
+      {openModal === 'pro' && <ProChallengeModal state={state} onLaunch={launchProMatch}
+        onBack={() => setOpenModal('talent')} />}
+      {openModal === 'wall' && <HonorWallModal state={state} inherited={ngPlus.heirloomEquipmentIds} onClose={() => setOpenModal(null)} />}
+      {openModal === 'awards' && <AnnualAwardsModal state={state}
+        canDefer={canDeferGraduationAwards(state)}
+        onDefer={openCup => {
+          state.gameSpeed = 0;
+          state.dayProgress = Math.min(90, state.dayProgress);
+          monthEndWarnedMonthRef.current = -1;
+          setState({ ...state });
+          setOpenModal(openCup ? 'world_cup' : null);
+        }}
+        onClaim={() => {
+          if (!claimAnnualAwards(state)) return;
+          setOpenModal(null);
+          commitAdvanceMonth(state);
+        }} />}
       {openModal === 'build' && (
         <BuildModal
           state={state}
@@ -1326,6 +1436,7 @@ export const App: React.FC = () => {
 
       {activeStoryModal && !state.graduated && (
         <StoryDialogModal
+          reducedMotion={settings.reducedMotion}
           key={activeStoryModal.node.id}
           state={state}
           node={activeStoryModal.node}
@@ -1403,7 +1514,7 @@ export const App: React.FC = () => {
             const p = state.roster.find((pl) => pl.id === playerId);
             if (!tr || !p || state.points[tr.pointType] < tr.costPoints) return;
             state.points[tr.pointType] -= tr.costPoints;
-            const res = learnOrUpgradeTraitStar(p, tr.id);
+            const res = learnOrUpgradeTraitStar(p, tr.id, state);
             audioEngine.playSfx('levelup');
             setState({ ...state, roster: [...state.roster] });
             showToast(`${p.name} ${res.summary}`);
@@ -1476,7 +1587,8 @@ export const App: React.FC = () => {
         />
       )}
 
-      {openModal === 'bracket' && state.activeBracket && (
+      {/* Retain the bracket until the epilogue and optional recruitment have both finished. */}
+      {!activeStoryModal && !pendingRecruit && openModal === 'bracket' && state.activeBracket && (
         <KoshienBracketModal
           state={state}
           onOpenLineup={() => {
@@ -1571,7 +1683,7 @@ export const App: React.FC = () => {
       )}
 
       {/* KAIROSOFT POST-MATCH 3-CHOOSE-1 RECRUIT MODAL */}
-      {pendingRecruit && !state.graduated && (
+      {!activeStoryModal && pendingRecruit && !state.graduated && (
         <PostMatchRecruitModal
           state={state}
           rival={pendingRecruit.rival}
@@ -1608,9 +1720,9 @@ export const App: React.FC = () => {
               </div>
               <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div style={{ fontSize: 15, fontWeight: 900, color: '#0f2942' }}>
-                  高{scheduledReminder.year}年 {scheduledReminder.month}月
+                  第{scheduledReminder.year}学年 {scheduledReminder.month}月
                   {PERIOD_META[scheduledReminder.period].label}（
-                  {PERIOD_META[scheduledReminder.period].dayLabel}）· 对阵 {rival.name}
+                  {PERIOD_META[scheduledReminder.period].dayLabel}）· 对阵 {rival.name} <RivalBadge school={rival.id} />
                 </div>
                 <div className="item-card" style={{ background: '#eff6ff', fontSize: 12 }}>
                   <div>
@@ -1675,6 +1787,7 @@ export const App: React.FC = () => {
         <SettingsModal
           settings={settings}
           saveSlots={saveSlots}
+          onStartInherited={state.freePlayMode ? () => completeGraduation('new_game_plus', null) : undefined}
           onUpdateSettings={(s) => setSettings(s)}
           onSaveSlot={(slotId) => {
             saveGameToSlot(slotId, state);
@@ -1726,6 +1839,8 @@ export const App: React.FC = () => {
                     setMonthEndGuard(null);
                     if (state.activeBracket && state.activeBracket.status === 'in_progress') {
                       setOpenModal('bracket');
+                    } else if (isU18Pending(state)) {
+                      setOpenModal('world_cup');
                     } else {
                       setOpenModal('match_select');
                     }
@@ -1740,7 +1855,7 @@ export const App: React.FC = () => {
       )}
 
       {/* EVENT QUEUE MODAL */}
-      {eventQueue.length > 0 && !state.graduated && (
+      {eventQueue.length > 0 && !state.graduated && !state.dynasty.pendingDraftProspects.length && (
         <EventModal
           event={eventQueue[0]}
           onChoice={(actionId) => {
@@ -1806,41 +1921,8 @@ export const App: React.FC = () => {
           onRomance={() => setOpenModal('date_hub')}
           onArchive={() => setOpenModal('newspaper')}
           onEpilogue={() => setOpenModal('epilogue')}
-          onContinueFreePlay={() => {
-            state.graduated = false;
-            state.freePlayMode = true;
-            state.gameSpeed = 1;
-            setState({ ...state });
-            showToast('已进入无尽自由经营模式！');
-          }}
-          onNewGamePlus={(chosenManagerId) => {
-            const protag = state.roster.find((p) => p.isProtagonist);
-            const chosen = chosenHeroine(state);
-            const finalMgrId = chosen ? legacyManager[chosen] ?? null : chosenManagerId ?? gradReport.endingManagerId;
-            const mgr = finalMgrId ? MANAGER_MAP[finalMgrId] : null;
-            const updatedNg = saveGraduationToNewGamePlus(
-              state,
-              {
-                id: `hof_${Date.now()}`,
-                schoolName: state.schoolName,
-                protagonistName: protag?.name || '主角',
-                isEasterEggSSR: Boolean(protag?.isEasterEggSSR),
-                finalRank: gradReport.finalRank,
-                score: gradReport.totalScore,
-                championships: state.championshipsCount,
-                endingManagerName: chosen ? HEROINES[chosen].name : mgr?.name ?? null,
-                completedAt: new Date().toISOString(),
-              },
-              finalMgrId,
-              chosen ? HEIRLOOM_BY_HEROINE[chosen]
-                : mgr && state.managers[mgr.id]?.level >= 5 ? mgr.heirloomId : null
-            );
-            syncHonorWall(state, updatedNg.heirloomEquipmentIds);
-            setNgPlus(updatedNg);
-            resetSessionUiState();
-            setState(null);
-            setScreen('create');
-          }}
+          onContinueFreePlay={managerId => completeGraduation('free_play', managerId)}
+          onNewGamePlus={managerId => completeGraduation('new_game_plus', managerId ?? null)}
         />
       )}
 

@@ -1,3 +1,4 @@
+import { getCoachTalentBonuses } from './coachTalentEngine';
 import { EXPEDITIONS, ROUTE, type ExpeditionArea } from '../data/expeditions';
 import { HEROINE_IDS } from '../data/heroinesV4';
 import { EQUIPMENTS } from '../data/traits';
@@ -6,10 +7,11 @@ import { addSponsorSatisfaction, MAX_ACTIVITIES_PER_MONTH } from './managementEn
 import { recordNewspaperIssue } from './newspaperEngine';
 import { getStatCapsForPlayer, grantPlayerExp } from './progressionEngine';
 import { getEffectiveStats } from './protagonist';
+import { getHeroineActivePerks } from './romanceEngine';
 import type { GameState, HeroineId, Player, TrainingPointType } from './types';
 
 export function expeditionUnlocked(state: GameState, area: ExpeditionArea) {
-  return state.reputation >= area.reputation || (area.tier === 6 && state.year === 3);
+  return state.reputation >= area.reputation || (area.tier === 6 && state.year >= 3);
 }
 
 export function canExplore(player: Player) {
@@ -18,7 +20,7 @@ export function canExplore(player: Player) {
 
 export function recommendExpeditionTeam(state: GameState) {
   return state.roster.filter(canExplore).map(p => {
-    const s = getEffectiveStats(p, state.equipmentStars);
+    const s = getEffectiveStats(p, state.equipmentStars, state);
     return { id: p.id, score: s.stamina + s.speed + s.defense + s.study - p.fatigue };
   }).sort((a, b) => b.score - a.score).slice(0, 5).map(entry => entry.id);
 }
@@ -27,13 +29,14 @@ export function expeditionStats(state: GameState, ids: string[]) {
   const team = state.roster.filter(p => ids.includes(p.id));
   let hp = 0, discovery = 0, breakthrough = 0;
   for (const p of team) {
-    const s = getEffectiveStats(p, state.equipmentStars);
+    const s = getEffectiveStats(p, state.equipmentStars, state);
     hp += s.stamina + 100 - p.fatigue;
     discovery += (s.study + s.defense) / 2;
     breakthrough += (s.speed + s.power) / 2;
   }
   const mean = (value: number) => Math.round(value / Math.max(1, team.length));
-  return { maxHp: mean(hp), discovery: mean(discovery), breakthrough: mean(breakthrough) };
+  const maxHp = Math.round(mean(hp) * getCoachTalentBonuses(state).expeditionHpMultiplier);
+  return { maxHp, discovery: mean(discovery), breakthrough: mean(breakthrough) };
 }
 
 export interface ExpeditionLoot {
@@ -200,11 +203,14 @@ function settle(state: GameState, run: ExpeditionSession, area: ExpeditionArea):
   const progress = progressMap[area.id] = previous + gain;
   const first = previous < 100 && progress === 100;
   bag.coins = Math.floor(bag.coins * share);
-  bag.reputation = Math.floor(bag.reputation * share * (leader === 'wen_zhixia' ? 1.4 : 1));
-  bag.stones = Math.floor(bag.stones * share);
+  const reputationMult = leader === 'wen_zhixia' ? getHeroineActivePerks(state, leader).multiplier : 1;
+  bag.reputation = Math.floor(bag.reputation * share * reputationMult);
   bag.exp = Math.floor(bag.exp * share);
-  bag.statGain = Math.floor(bag.statGain * share);
-  bag.gear = bag.gear.slice(0, Math.floor(bag.gear.length * share));
+  // Preserve single-item drops on Xiaoxia's rescue. Ordinary retreats still round down.
+  const roundLoot = share >= 0.75 ? Math.ceil : Math.floor;
+  bag.stones = roundLoot(bag.stones * share);
+  bag.statGain = roundLoot(bag.statGain * share);
+  bag.gear = bag.gear.slice(0, roundLoot(bag.gear.length * share));
   // First-clear gifts are separate from the at-risk bag.
   if (first) {
     bag.gear.push(area.treasure);
@@ -227,7 +233,7 @@ function settle(state: GameState, run: ExpeditionSession, area: ExpeditionArea):
     grantPlayerExp(p, bag.teamExp + (member ? bag.exp : 0));
     p.growthPoints += bag.growth;
     if (bag.statGain && (area.tier === 6 || member)) {
-      const { statCap } = getStatCapsForPlayer(p);
+      const { statCap } = getStatCapsForPlayer(p, state);
       const attributes = area.tier === 6 ? ['power', 'contact', 'defense', 'control', 'stamina'] as const
         : ['contact', 'defense'] as const;
       for (const key of attributes) {
@@ -242,6 +248,7 @@ function settle(state: GameState, run: ExpeditionSession, area: ExpeditionArea):
     state.v4Gameplay = recordNewspaperIssue(state, 'expedition', '探险特刊 · ' + area.name, summary).v4Gameplay;
   }
   state.newsTicker.unshift('🧭 ' + summary);
+  state.newsTicker.splice(12);
   return { area, ending, share, gain, progress, first, bag, report, logs: run.logs };
 }
 

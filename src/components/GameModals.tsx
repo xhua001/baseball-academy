@@ -1,3 +1,4 @@
+import { getTrainingFatigue, getShopCost } from '../engine/coachTalentEngine';
 import { RivalBadge } from './RivalBadge';
 import React, { useState } from 'react';
 import {
@@ -28,7 +29,7 @@ import {
 } from '../engine/v3MinigamesEngine';
 import { COMBO_MAP } from '../data/combos';
 import { facilityArtUrl } from '../renderer/campusArt';
-import { findOptimalFacilityPlacement, getFacilityComboOpportunities } from '../engine/campusEngine';
+import { findOptimalFacilityPlacement, getFacilityComboOpportunities, isFacilityLimitReached } from '../engine/campusEngine';
 import {
   MAX_PLAYER_LEVEL,
   allocateGrowthPoint,
@@ -58,6 +59,7 @@ import {
   claimBreakthroughReward,
   getTraitStars,
   learnOrUpgradePitch,
+  getPitchCost,
   syncPlayerBreakthroughProgress,
 } from '../engine/depthProgressionEngine';
 import { ALL_POINT_TYPES, POINT_TYPE_META } from './PointsGuideModal';
@@ -138,8 +140,10 @@ export const BuildModal: React.FC<{
           </div>
           <div className="grid-cards">
             {list.map(({ f, opp, spot }) => {
+              const atLimit = isFacilityLimitReached(state, f.id);
               const locked = state.reputation < f.unlockReputation;
-              const poor = state.funds < f.cost;
+              const buildCost = getShopCost(state, f.cost);
+              const poor = state.funds < buildCost;
               const comboCls =
                 opp.priority === 'ready'
                   ? 'build-card--combo-ready'
@@ -152,7 +156,7 @@ export const BuildModal: React.FC<{
                   className={`item-card facility-card ${comboCls}`}
                   style={{ opacity: locked ? 0.75 : 1 }}
                 >
-                  {opp.priority !== 'none' && (
+                  {!atLimit && opp.priority !== 'none' && (
                     <div className="build-combo-banner">
                       <span className="build-combo-pill">
                         {opp.priority === 'ready' ? '🔥 立即可成相性' : '🔗 相性联动'}
@@ -169,27 +173,27 @@ export const BuildModal: React.FC<{
                     <span>
                       {f.name}
                     </span>
-                    <span style={{ color: '#d97706' }}>¥{f.cost}</span>
+                    <span style={{ color: '#d97706' }}>¥{buildCost}</span>
                   </div>
                   <div style={{ fontSize: 11, color: '#475569', flex: 1 }}>{f.description}</div>
                   <div style={{ fontSize: 11, color: '#0f766e', fontWeight: 700 }}>
                     占地 {f.width}×{f.height} · 维持费 ¥{f.upkeep}/月
                     {f.incomePerMonth > 0 ? ` · 创收 +¥${f.incomePerMonth}` : ''}
                   </div>
-                  <small style={{ color: '#854d0e' }}>{spot
+                  <small style={{ color: '#854d0e' }}>{atLimit ? '🏛️ 限建 1 座 · 已建成，可升级' : spot
                     ? `推荐 · ${spot.zone} (${spot.gx + 1}, ${spot.gy + 1})`
                     : '校园空地不足，可拆除或搬迁腾出空间'}</small>
                   <button
                     className={`btn btn-sm ${opp.priority === 'ready' ? 'btn-gold' : 'btn-primary'}`}
-                    disabled={locked || poor || !spot}
+                    disabled={atLimit || locked || poor || !spot}
                     onClick={() => onSelectBuild(f.id, auto)}
                   >
-                    {locked
+                    {atLimit ? '已达建造上限' : locked
                       ? `🔒 需声望 ${f.unlockReputation}`
                       : poor
                         ? '资金不足'
                         : auto
-                          ? `购买并自动建造 ¥${f.cost}`
+                          ? `购买并自动建造 ¥${buildCost}`
                           : '选择并放置到校园'}
                   </button>
                 </div>
@@ -289,9 +293,9 @@ export const RosterModal: React.FC<{
   const [subTab, setSubTab] = useState<'train' | 'food' | 'equip' | 'trait' | 'pitches' | 'breakthrough'>('train');
   const player = state.roster.find((p) => p.id === selectedId) || state.roster[0];
 
-  const eff = player ? getEffectiveStats(player, state.equipmentStars) : null;
-  const adviceMap = player ? getTrainingRecommendations(player) : null;
-  const recTraits = player ? getRecommendedTraits(player) : {};
+  const eff = player ? getEffectiveStats(player, state.equipmentStars, state) : null;
+  const adviceMap = player ? getTrainingRecommendations(player, state.equipmentStars, state) : null;
+  const recTraits = player ? getRecommendedTraits(player, state.equipmentStars, state) : {};
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -404,7 +408,7 @@ export const RosterModal: React.FC<{
                       {p.name}
                     </span>
                     <span className={`badge badge-${p.rarity.toLowerCase()}`}>
-                      {p.rarity} · {getPlayerOverall(p, state.equipmentStars)}
+                      {p.rarity} · {getPlayerOverall(p, state.equipmentStars, state)}
                     </span>
                   </div>
                   <div style={{ fontSize: 11, color: '#475569' }}>
@@ -483,7 +487,7 @@ export const RosterModal: React.FC<{
                         className="btn btn-sm btn-gold"
                         style={{ minHeight: 24, padding: '2px 8px', fontSize: 11 }}
                         onClick={() => {
-                          const spent = autoAllocateGrowthPoints(player);
+                          const spent = autoAllocateGrowthPoints(player, state);
                           if (spent > 0) {
                             onUpdateRoster?.();
                             onNotify?.(`⚡ 已为 ${player.name} 按守位智能分配 ${spent} 点成长点！`);
@@ -529,7 +533,7 @@ export const RosterModal: React.FC<{
                             className="stat-plus-btn"
                             title={k === 'velocity' ? '消耗 2 成长点 +1km/h' : '消耗 1 成长点 +1'}
                             onClick={() => {
-                              const res = allocateGrowthPoint(player, k);
+                              const res = allocateGrowthPoint(player, k, state);
                               if (res.ok) onUpdateRoster?.();
                               else if (res.error) onNotify?.(res.error);
                             }}
@@ -742,7 +746,7 @@ export const RosterModal: React.FC<{
                           {adv.priority !== 'normal' && (
                             <div className="train-rec-reason">{adv.reason}</div>
                           )}
-                          <div style={{ fontSize: 11, color: '#475569' }}>{gain}（疲劳+12）</div>
+                          <div style={{ fontSize: 11, color: '#475569' }}>{gain}（疲劳+{getTrainingFatigue(state, 12)}）</div>
                           <button
                             className="btn btn-sm btn-primary"
                             disabled={state.points[pt] < 15 || player.fatigue >= 85}
@@ -861,8 +865,7 @@ export const RosterModal: React.FC<{
                     const lv = owned?.level ?? 0;
                     const isMax = lv >= 5;
                     const nextLv = lv + 1;
-                    const ptCost = Math.round(pitch.costPoints * (0.75 + nextLv * 0.25));
-                    const fundsCost = Math.round(pitch.costFunds * (0.7 + nextLv * 0.3));
+                    const { ptCost, fundsCost } = getPitchCost(state, pitch, nextLv);
                     return (
                       <div key={pitch.id} className={`item-card ${pitch.isLegendary ? 'ssr' : ''}`}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800 }}>
@@ -1087,10 +1090,9 @@ export const MatchSelectModal: React.FC<{
   const openPeriods = (['early', 'mid', 'late'] as MonthPeriod[]).filter((p) => {
     if (completedPeriods.includes(p)) return false;
     if (state.month === 4 && p === 'early') return false;
-    if (state.month === 10 && p === 'mid') return false;
     return true;
   });
-  const isKoshienMonth = state.month === 5 || state.month === 8;
+  const isKoshienMonth = [1, 5, 8, 10].includes(state.month);
 
   const practiceRivals = RIVAL_SCHOOLS.filter((r) => {
     if (r.tier !== 'practice') return false;
@@ -1103,7 +1105,7 @@ export const MatchSelectModal: React.FC<{
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header" style={{ background: 'linear-gradient(90deg, #dc2626, #f97316)' }}>
-          <h2>🏆 赛前整备、日程预约与出征（高{state.year}年 {state.month}月）</h2>
+          <h2>🏆 赛前整备、日程预约与出征（第{state.year}学年 {state.month}月）</h2>
           <button className="btn btn-sm btn-light" onClick={onClose}>
             关闭
           </button>
@@ -1154,7 +1156,7 @@ export const MatchSelectModal: React.FC<{
                     </div>
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button className="btn btn-sm btn-light" onClick={() => onOpenBracket?.()}>
-                        📊 查看 8 强对阵图
+                        📊 查看 32 强对阵图
                       </button>
                       {koshienNext && (
                         <button
@@ -1371,15 +1373,15 @@ export const GraduationModal: React.FC<{
     endingManagerId: string | null;
   };
   onNewGamePlus: (chosenManagerId?: string | null) => void;
-  onContinueFreePlay: () => void;
+  onContinueFreePlay: (chosenManagerId: string | null) => void;
   onRomance: () => void;
   onArchive: () => void;
   onEpilogue: () => void;
 }> = ({ state, report, onNewGamePlus, onContinueFreePlay, onRomance, onArchive, onEpilogue }) => {
   const chosen = chosenHeroine(state);
-  const { secret } = evaluateGraduationEndings(state);
-  const hasPersonalStory = HEROINE_IDS.some(id => state.romance[id].unlockedChapters.length > 0);
-  const [legacy, setLegacy] = useState(!hasPersonalStory);
+  const { secret, endings } = evaluateGraduationEndings(state);
+  const unread = chosen ? [] : HEROINE_IDS.filter(id => endings[id] && !state.romance[id].unlockedChapters.includes(5));
+  const [legacy, setLegacy] = useState(false);
   const maxLvManagers = Object.values(state.managers)
     .filter((m) => m.level >= 5 && MANAGER_MAP[m.id])
     .map((m) => MANAGER_MAP[m.id]);
@@ -1393,11 +1395,11 @@ export const GraduationModal: React.FC<{
   const cgDef = isLv5Confession && mgr ? MEMORIAL_CGS.find((c) => c.managerId === mgr.id) : undefined;
   const protag = state.roster.find((p) => p.isProtagonist);
 
-  React.useEffect(() => {
-    if (cgDef) {
-      unlockMemorialCg(cgDef.id);
-    }
-  }, [cgDef?.id]);
+  const confirmEnding = (proceed: (managerId: string | null) => void) => {
+    if (unread.length && !window.confirm('还有未读的第 5 幕毕业约定，继续将放弃对应的个人结局与传家宝。确定继续吗？')) return;
+    if (cgDef) unlockMemorialCg(cgDef.id);
+    proceed(mgr?.id ?? null);
+  };
 
   const cgSrc = cgDef
     ? cgDef.imageUrl.startsWith('./')
@@ -1462,6 +1464,10 @@ export const GraduationModal: React.FC<{
             </div>
 
             <div className="item-card">
+              {unread.length > 0 && <strong role="alert" style={{ color: '#a11242' }}>
+                💌 第 5 幕尚未领取 · {unread.map(id => HEROINES[id].name).join('、')}。
+                请先点「毕业约定」读完一位女主的个人故事，领取传家宝。
+              </strong>}
               <button className="btn btn-sm btn-pink" onClick={onRomance}>
                 {chosen ? HEROINES[chosen].name + (state.romance[chosen].confessed ? ' · 真爱恋人' : ' · 青春挚友') + ' · 重温' :
                   '毕业约定 · 选择个人结局'}
@@ -1513,7 +1519,7 @@ export const GraduationModal: React.FC<{
                 <p style={{ margin: 0, fontSize: 11.5, lineHeight: 1.5 }}>{mgr.endingText}</p>
                 <div style={{ fontSize: 11, fontWeight: 800, color: '#b45309' }}>
                   🎁 二周目继承解锁：【{mgr.heirloomName}】
-                  {isLv5Confession ? ' · 告白纪念 CG 已永久收入「📸 青春相册」！' : ''}
+                  {isLv5Confession ? ' · 确认结局后，告白纪念 CG 将收入「📸 青春相册」！' : ''}
                 </div>
               </div>
             )}
@@ -1523,7 +1529,7 @@ export const GraduationModal: React.FC<{
               <div style={{ fontWeight: 900, color: '#0f766e', fontSize: 12.5 }}>
                 🏆 毕业职棒选秀与名校去向快报
               </div>
-              {generateProDraftReport(state.roster, state.equipmentStars).map((d, i) => (
+              {generateProDraftReport(state.roster, state.equipmentStars, state).map((d, i) => (
                 <div
                   key={i}
                   style={{
@@ -1545,10 +1551,10 @@ export const GraduationModal: React.FC<{
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap', marginTop: 'auto' }}>
-              <button className="btn btn-sm btn-light" onClick={onContinueFreePlay}>
-                🏫 继续无尽自由经营
+              <button className="btn btn-sm btn-light" onClick={() => confirmEnding(onContinueFreePlay)}>
+                🏛️ 开启百年王朝（第 4 学年起续写传奇）
               </button>
-              <button className="btn btn-sm btn-gold" onClick={() => onNewGamePlus(selectedMgrId)}>
+              <button className="btn btn-sm btn-gold" onClick={() => confirmEnding(onNewGamePlus)}>
                 ✨ 带着继承开启二周目！
               </button>
             </div>
@@ -1566,8 +1572,9 @@ export const SettingsModal: React.FC<{
   onUpdateSettings: (s: GameSettings) => void;
   onSaveSlot: (slotId: SaveSlotId) => void;
   onReturnTitle: () => void;
+  onStartInherited?: () => void;
   onClose: () => void;
-}> = ({ settings, saveSlots, onUpdateSettings, onSaveSlot, onReturnTitle, onClose }) => (
+}> = ({ settings, saveSlots, onUpdateSettings, onSaveSlot, onReturnTitle, onStartInherited, onClose }) => (
   <div className="modal-backdrop" onClick={onClose}>
     <div className="modal-panel" style={{ maxWidth: 580 }} onClick={(e) => e.stopPropagation()}>
       <div className="modal-header">
@@ -1595,7 +1602,12 @@ export const SettingsModal: React.FC<{
             <button
               className={`tab-btn ${settings.voiceEnabled ? 'active' : ''}`}
               onClick={() => onUpdateSettings({ ...settings, voiceEnabled: !settings.voiceEnabled })}
-            >剧情语音 {settings.voiceEnabled ? '开' : '关'}</button>
+              role="switch" aria-checked={settings.voiceEnabled}
+            >语音开关 {settings.voiceEnabled ? '开' : '关'}</button>
+            <button className={`tab-btn ${settings.clutchManualEnabled ? 'active' : ''}`}
+              role="switch" aria-checked={settings.clutchManualEnabled}
+              onClick={() => onUpdateSettings({ ...settings, clutchManualEnabled: !settings.clutchManualEnabled })}
+            >关键局一球决胜 · {settings.clutchManualEnabled ? '手动' : '自动'}{settings.reducedMotion && '（精简模式下自动）'}</button>
             <button className={`tab-btn ${settings.reducedMotion ? 'active' : ''}`}
               role="switch" aria-checked={!!settings.reducedMotion}
               style={{ whiteSpace: 'normal', lineHeight: 1.5 }}
@@ -1614,6 +1626,14 @@ export const SettingsModal: React.FC<{
               🔊 音效：{settings.sfxEnabled ? '开' : '关'}
             </button>
           </div>
+          {([['bgmVolume', '背景音乐'], ['sfxVolume', '音效'], ['voiceVolume', '语音音量']] as const)
+            .map(([key, label]) => <label key={key} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              {label}
+              <input type="range" min="0" max="1" step="0.01" style={{ flex: 1 }}
+                value={settings[key] ?? 1}
+                onChange={e => onUpdateSettings({ ...settings, [key]: e.currentTarget.valueAsNumber })} />
+              {Math.round((settings[key] ?? 1) * 100)}%
+            </label>)}
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1629,7 +1649,7 @@ export const SettingsModal: React.FC<{
                 <div style={{ fontSize: 12 }}>
                   <b>存档槽 {slot.slotId.replace('slot', '')}</b> —{' '}
                   {slot.exists
-                    ? `${slot.schoolName} 高${slot.year}年${slot.month}月 (${slot.protagonistName})`
+                    ? `${slot.schoolName} 第${slot.year}学年${slot.month}月 (${slot.protagonistName})`
                     : '空'}
                 </div>
                 <button className="btn btn-sm btn-primary" onClick={() => onSaveSlot(slot.slotId)}>
@@ -1639,6 +1659,9 @@ export const SettingsModal: React.FC<{
             ))}
         </div>
 
+        {onStartInherited && <button className="btn btn-gold" onClick={onStartInherited}>
+          ✨ 开启二周目继承
+        </button>}
         <button className="btn btn-sm btn-light" onClick={onReturnTitle}>
           🚪 返回标题画面
         </button>

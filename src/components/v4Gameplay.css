@@ -60,7 +60,8 @@
 @media (max-height: 550px), (max-width: 800px) {
   .league, .league-archive, .league-table { font-size: 12px; }
   .league nav button { font-size: 11px; padding: 8px 3px; }
-  .league-grid, .paper-layout { gap: 8px; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+  .league-grid { gap: 8px; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+  .paper-layout { gap: 8px; }
   .league-camp { padding: 6px; position: static; }
   .league-rivals button { padding: 5px 2px; font-size: 11px; }
   .derby { padding: 0 8px; }

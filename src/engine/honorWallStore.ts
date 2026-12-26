@@ -1,5 +1,7 @@
 import { AWARDS, isHomeAward, type AnnualAwardRecord } from './awardsEngine';
-import type { GameState } from './types';
+import { PRO_WORLD_TEAMS } from '../data/proWorldTeams';
+import { getCoachTalentBonuses } from './coachTalentEngine';
+import type { GameState, ProChallengeStageId } from './types';
 
 export const HONOR_WALL_KEY = 'baseball_academy_honor_wall_v41';
 export const CUPS = {
@@ -10,6 +12,8 @@ export type CupId = keyof typeof CUPS;
 interface Win { id: CupId; year: number; run: string; round: number; school: string }
 interface RecordHolder { name: string; score: number }
 interface HonorWall {
+  proChallengeCleared: ProChallengeStageId[];
+  legendTitleUnlocked: boolean;
   cups: Win[];
   awards: (AnnualAwardRecord & { run: string; school: string })[];
   progress: Record<string, number>;
@@ -22,14 +26,41 @@ export function createHonorRunId() {
   return globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
 }
 
+// v4.1 generated five-part legacy keys before some saves acquired a gender.
+// Normalize both the slot and the shared wall while leaving UUIDs untouched.
+function normalizeRun(run: string) {
+  if (typeof run === 'string' && run.startsWith('[')) {
+    try {
+      const parts = JSON.parse(run);
+      if (Array.isArray(parts) && parts.length === 5) {
+        return JSON.stringify([parts[0], parts[1], parts[2], parts[4]]);
+      }
+    } catch { /* Preserve unknown identifiers. */ }
+  }
+  return run;
+}
+
 // Older saves lack a unique run identifier. Use stable fields so slot copies and rollback
 // resolve to the same campaign even before the first 4.1 write.
 export function ensureHonorIdentity(state: GameState) {
   if (!state.honorRunId) {
     const p = state.roster.find(p => p.isProtagonist);
-    state.honorRunId = JSON.stringify([state.schoolName, state.playthroughNumber ?? 1, p?.name, p?.gender, p?.appearance]);
-  }
+    state.honorRunId = JSON.stringify([state.schoolName, state.playthroughNumber ?? 1, p?.name, p?.appearance]);
+  } else state.honorRunId = normalizeRun(state.honorRunId);
   return state.honorRunId;
+}
+
+type WallAward = HonorWall['awards'][number];
+
+function mergeAward(records: Map<string, WallAward>, award: WallAward) {
+  const key = JSON.stringify([award.run, award.id, award.year]);
+  const old = records.get(key);
+  // A rollback can improve the record, but must never revoke a home medal.
+  if (old && isHomeAward(old) && !isHomeAward(award)) return;
+  if (!old || (isHomeAward(award) && !isHomeAward(old)) ||
+      (!award.vacant && (old.vacant || award.score > old.score))) {
+    records.set(key, award);
+  }
 }
 
 function cupId(tournament: string): CupId | undefined {
@@ -42,12 +73,24 @@ function cupId(tournament: string): CupId | undefined {
 }
 
 function readWall(): HonorWall {
-  const empty: HonorWall = { cups: [], awards: [], progress: {}, heirlooms: [] };
+  const empty: HonorWall = { cups: [], awards: [], progress: {}, heirlooms: [], proChallengeCleared: [], legendTitleUnlocked: false };
   try {
     const stored = localStorage.getItem(HONOR_WALL_KEY);
     if (!stored) return empty;
     const data = JSON.parse(stored) as HonorWall;
-    if (Array.isArray(data.cups)) empty.cups = data.cups.filter(c => c && Object.hasOwn(CUPS, c.id));
+    if (Array.isArray(data.proChallengeCleared)) {
+      empty.proChallengeCleared = PRO_WORLD_TEAMS.filter(t => data.proChallengeCleared.includes(t.id)).map(t => t.id);
+    }
+    empty.legendTitleUnlocked = data.legendTitleUnlocked === true || empty.proChallengeCleared.includes('pro_legends');
+    if (Array.isArray(data.cups)) {
+      const cups = new Map<string, Win>();
+      for (const c of data.cups) {
+        if (!c || !Object.hasOwn(CUPS, c.id)) continue;
+        c.run = normalizeRun(c.run);
+        cups.set(JSON.stringify([c.run, c.id, c.year, c.round]), c);
+      }
+      empty.cups = [...cups.values()];
+    }
     if (Array.isArray(data.awards)) empty.awards = data.awards.filter(a => a && Object.hasOwn(AWARDS, a.id) &&
       typeof a.name === 'string' && typeof a.data === 'string' && typeof a.school === 'string');
     if (Array.isArray(data.heirlooms)) empty.heirlooms = data.heirlooms.filter(id => typeof id === 'string');
@@ -64,17 +107,25 @@ function readWall(): HonorWall {
 
 export function getHonorWall(state?: GameState, inherited: string[] = []): HonorWall {
   const wall = readWall();
+  const awards = new Map<string, WallAward>();
+  for (const a of wall.awards) mergeAward(awards, { ...a, run: normalizeRun(a.run) });
+  const run = state && ensureHonorIdentity(state);
+  if (state && run) {
+    for (const award of state.awardHistory ?? []) mergeAward(awards, { ...award, run, school: state.schoolName });
+  }
+  wall.awards = [...awards.values()];
   const owned = Object.keys(state?.equipmentStock ?? {}).filter(id => (state?.equipmentStock?.[id] ?? 0) > 0);
   wall.heirlooms = [...new Set([...wall.heirlooms, ...inherited, ...(state?.inventoryEquipment ?? []), ...owned]
     .filter(id => id.startsWith('heirloom_')))];
-  if (!state) return wall;
-  const run = ensureHonorIdentity(state);
+  if (!state || !run) return wall;
+  wall.proChallengeCleared = [...new Set([...wall.proChallengeCleared, ...(state.proChallenge?.clearedStageIds ?? [])])];
+  wall.legendTitleUnlocked ||= state.proChallenge?.legendTitleUnlocked === true;
   const school = state.schoolName;
   const wins: Win[] = [];
-  function win(id: CupId, year: number) {
+  const win = (id: CupId, year: number) => {
     const round = 1 + wins.filter(c => c.id === id && c.year === year).length;
     wins.push({ run, school, id, year, round });
-  }
+  };
   for (const trophy of state.trophies ?? []) {
     const id = cupId(trophy.tournament);
     if (id) win(id, trophy.year);
@@ -86,15 +137,11 @@ export function getHonorWall(state?: GameState, inherited: string[] = []): Honor
   for (const w of wins.sort((a, b) => a.year - b.year)) {
     if (!wall.cups.some(c => c.run === run && c.year === w.year && c.id === w.id && c.round === w.round)) wall.cups.push(w);
   }
-  for (const award of state.awardHistory ?? []) {
-    if (!wall.awards.some(a => a.run === run && a.id === award.id && a.year === award.year)) {
-      wall.awards.push({ ...award, run, school });
-    }
-  }
   for (const [id, progress] of Object.entries(state.expeditionProgress ?? {})) {
     if (Number.isFinite(progress)) wall.progress[id] = Math.min(100, Math.max(wall.progress[id] ?? 0, progress));
   }
-  for (const p of state.roster) {
+  const alumni = state.dynasty?.alumniRoster ?? [];
+  for (const p of [...state.roster, ...alumni.map(a => a.player)]) {
     if (p.careerHR > (wall.hr?.score ?? 0)) wall.hr = { name: p.name, score: p.careerHR };
     if (p.careerStrikeouts > (wall.strikeouts?.score ?? 0)) wall.strikeouts = { name: p.name, score: p.careerStrikeouts };
   }
@@ -110,22 +157,33 @@ export function syncHonorWall(state?: GameState, inherited: string[] = []) {
 }
 
 export function totalHonors(wall: HonorWall) {
-  return wall.cups.length + wall.awards.filter(isHomeAward).length;
+  return wall.cups.length + wall.proChallengeCleared.length + wall.awards.filter(isHomeAward).length;
+}
+
+export function getHonorWallBenefits(state: GameState) {
+  // Keep legacy duplicates in place so owners can relocate or sell them.
+  const level = Math.max(0, ...state.facilities.filter(f => f.defId === 'honor_wall').map(f => f.level));
+  if (!level) return { reputation: 0, tactics: 0 };
+  const multiplier = 1 + (Math.min(5, level) - 1) * 0.25;
+  const titles = totalHonors(getHonorWall(state));
+  const { honorWallMultiplier } = getCoachTalentBonuses(state);
+  return {
+    reputation: honorWallMultiplier * Math.round(multiplier * (1 + Math.floor(titles / 3))),
+    tactics: honorWallMultiplier * Math.round(multiplier * titles),
+  };
 }
 
 export function applyHonorWallBenefits(state: GameState) {
-  const walls = state.facilities.filter(f => f.defId === 'honor_wall').length;
-  if (!walls) return;
-  const titles = totalHonors(getHonorWall(state));
-  state.reputation += walls * (1 + Math.floor(titles / 3));
-  state.points.tactics += walls * titles;
-  for (const combo of state.activeCombos) {
-    if (combo.comboId === 'honor_corridor') {
-      state.reputation += 3;
-      for (const p of state.roster) p.stats.study = Math.min(100, p.stats.study + 2);
-    }
-    if (combo.comboId === 'legend_axis') {
-      for (const p of state.roster) p.morale = Math.min(100, p.morale + 8);
-    }
+  const { reputation, tactics } = getHonorWallBenefits(state);
+  if (!reputation) return;
+  state.reputation += reputation;
+  state.points.tactics += tactics;
+  const active = new Set(state.activeCombos.map(c => c.comboId));
+  if (active.has('honor_corridor')) {
+    state.reputation += 3;
+    for (const p of state.roster) p.stats.study = Math.min(100, p.stats.study + 2);
+  }
+  if (active.has('legend_axis')) {
+    for (const p of state.roster) p.morale = Math.min(100, p.morale + 8);
   }
 }

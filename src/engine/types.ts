@@ -83,7 +83,7 @@ export interface Player {
   positionAptitudes?: Partial<Record<Position, 'S' | 'A' | 'B'>>;
   pitches?: { pitchId: string; level: number }[];
   breakthroughs?: { id: string; progress: number; claimed: boolean }[];
-  statCapBonus?: number; // permanent cap bonus from breakthroughs
+  statCapBonus?: number; // permanent cap bonus from breakthroughs and Pro Challenge
   equipmentIds: string[];
   suspendedMonths: number; // 挂科禁赛月数
   battingOrder: number | null; // 1..9 or null (bench)
@@ -196,8 +196,9 @@ export interface RivalSchoolDef {
   difficulty: number; // 1..10
   style: string;
   aceName: string;
+  proWorldAce?: boolean;
   aceVelocity: number;
-  teamRating: number; // 40..98
+  teamRating: number; // 40..108
   rewardFunds: number;
   rewardReputation: number;
   rewardPoints: Partial<Record<TrainingPointType, number>>;
@@ -278,7 +279,74 @@ export interface MatchLogEntry {
   highlight?: 'hr' | 'hit' | 'out' | 'special' | 'score';
 }
 
+export interface BatterBoxLine {
+  name: string;
+  ab: number;
+  hits: number;
+  doubles: number;
+  triples: number;
+  hr: number;
+  rbi: number;
+  bb: number;
+  strikeouts: number;
+  sb: number;
+}
+
+export interface PitcherBoxLine {
+  name: string;
+  outs: number; // Store thirds of an inning, never decimal IP.
+  pitches: number;
+  hits: number;
+  er: number;
+  strikeouts: number;
+  bb: number;
+}
+
+export type StrikeZoneHeatmap = Array<{ hits: number; outs: number; strikeouts: number; total: number }>;
+
+export interface MatchBoxScore {
+  inningRunsPlayer: number[];
+  inningRunsRival: number[];
+  playerHits: number;
+  rivalHits: number;
+  playerErrors: number;
+  rivalErrors: number;
+  batters: Record<string, BatterBoxLine>;
+  pitchers: Record<string, PitcherBoxLine>;
+  strikeZoneGrid: StrikeZoneHeatmap;
+  pitchingGrid: StrikeZoneHeatmap;
+  battingGrid: StrikeZoneHeatmap;
+  // Offensive runners carry the batter id. Defensive runners carry the responsible pitcher id.
+  runnerIds: (string | null)[];
+  rivalBatterIdx: number;
+  sampleSeed: number;
+  settlement?: import('./matchEngine').MatchRewards;
+}
+
+export type ClutchDuelMode = 'batting' | 'pitching';
+export type ClutchGrade = 'perfect' | 'good' | 'miss';
+export interface ClutchDuelContext {
+  playerId: string;
+  mode: ClutchDuelMode;
+  targetZone: number;
+  focusZone: number;
+  insight: boolean;
+  zoneActive: boolean;
+}
+export interface ClutchDuelOutcome {
+  grade: ClutchGrade;
+  targetZone: number;
+  pitchId?: string;
+}
+
 export interface MatchState {
+  managerCheerCount?: number;
+  crisisCheerCount?: number;
+  boxScore: MatchBoxScore;
+  clutchDuelCount: number;
+  clutchDuel?: ClutchDuelContext;
+  lastVoiceCue?: 'home_run' | 'grand_slam' | 'strike_out' | 'double_play' | 'diving_catch';
+  zoneAwakened?: boolean;
   participantIds?: string[];
   zone: import('./zoneAndSignatureEngine').ZoneState;
   duelDisplay?: { player: string; turns: number; move?: string; combo?: string; sequence: number };
@@ -332,7 +400,7 @@ export type MonthPeriod = 'early' | 'mid' | 'late';
 
 export interface ScheduledMatch {
   id: string;
-  year: 1 | 2 | 3;
+  year: number;
   month: number; // 1..12
   period: MonthPeriod;
   rivalId: string;
@@ -360,7 +428,7 @@ export interface BracketMatchNode {
 }
 
 export interface KoshienBracketState {
-  year: 1 | 2 | 3;
+  year: number;
   month: 10 | 1 | 5 | 8;
   tournament: MajorTournamentType;
   title: string;
@@ -465,6 +533,7 @@ export type DateLocationId = 'wutong_cafe' | 'riverside_walk' | 'nanjing_west_sh
 export type RomanceEnding = 'true_love' | 'youth_partners';
 
 export interface HeroineRomanceState {
+  bondProgress?: number;
   bondLevel: 0 | 1 | 2 | 3 | 4 | 5;
   heartbeat: number;
   unlockedChapters: number[]; // completed acts, in order
@@ -489,7 +558,9 @@ export interface FreeDateState {
 }
 
 export interface GameSettings {
-  voiceEnabled?: boolean;
+  voiceEnabled: boolean;
+  voiceVolume: number;
+  clutchManualEnabled: boolean;
   reducedMotion?: boolean;
   fpsCap: 30 | 60;
   bgmEnabled: boolean;
@@ -648,7 +719,43 @@ export interface StoryProgressState {
   hasUnreadStory: boolean;
 }
 
+export interface AlumniRecord {
+  player: Player;
+  graduationYear: number;
+}
+
+export interface DraftProspect {
+  id: string;
+  player: Player;
+  region: string;
+  rarity: Rarity;
+}
+
+export interface DynastyState {
+  enabled: boolean;
+  dynastyYear: number;
+  alumniRoster: AlumniRecord[];
+  guestCoachIds: string[];
+  mentorshipUsedYear: number;
+  draftCompletedYear: number;
+  pendingDraftProspects: DraftProspect[];
+}
+
+export type ProChallengeStageId = 'pro_cpbl' | 'pro_asia' | 'pro_mlb' | 'pro_legends';
+export interface ProChallengeState {
+  clearedStageIds: ProChallengeStageId[];
+  legendTitleUnlocked: boolean;
+}
+
+export interface CoachTalentState {
+  unlockedIds: string[];
+  respecUsedYear: number;
+}
+
 export interface GameState {
+  dynasty: DynastyState;
+  proChallenge: ProChallengeState;
+  coachTalents: CoachTalentState;
   equipmentStock: Record<string, number>;
   expeditionProgress?: Record<string, number>;
   expedition?: import('./expeditionEngine').ExpeditionSession;
@@ -657,9 +764,9 @@ export interface GameState {
   v4Gameplay: import('./v4GameplayEngine').V4GameplayState;
   version: number;
   schoolName: string;
-  year: 1 | 2 | 3; // 高一, 高二, 高三
-  month: number; // 4..12, 1..3 (academic year starts in April)
-  totalMonthsElapsed: number; // 0..35 (36 months total!)
+  year: number; // Academic year, unbounded in Dynasty
+  month: number; // 9..12, 1..8
+  totalMonthsElapsed: number; // 36 at graduation
   dayProgress: number; // 0..100 within current month
   weather: WeatherType;
   gameSpeed: 0 | 0.5 | 1 | 2; // 0 = paused

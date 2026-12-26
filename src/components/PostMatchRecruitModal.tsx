@@ -68,7 +68,7 @@ export const PostMatchRecruitModal: React.FC<Props> = ({
           <div className="recruit-candidates-grid">
             {candidates.map((cand) => {
               const isSel = cand.id === selectedCandidate?.id;
-              const ovr = getPlayerOverall(cand);
+              const ovr = getPlayerOverall(cand, state.equipmentStars, state);
               return (
                 <button
                   key={cand.id}
@@ -144,7 +144,7 @@ export const PostMatchRecruitModal: React.FC<Props> = ({
                 <option value="">-- 请选择要转入二军的球员 --</option>
                 {replaceablePlayers.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name}（高{p.grade} · {p.position} · 综合 {getPlayerOverall(p)} ·{' '}
+                    {p.name}（高{p.grade} · {p.position} · 综合 {getPlayerOverall(p, state.equipmentStars, state)} ·{' '}
                     {p.battingOrder ? `${p.battingOrder}棒` : '替补'}）
                   </option>
                 ))}

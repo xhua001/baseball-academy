@@ -1,0 +1,96 @@
+.ba-panel {
+  color: #eff6ff;
+  background: #101f33;
+  border: 1px solid #48637d;
+  border-radius: 16px;
+  padding: 0;
+  margin: auto;
+  width: min(780px, 94vw);
+  max-height: 94vh;
+  max-height: 94dvh;
+  box-shadow: 0 20px 90px #0008;
+  font-variant-numeric: tabular-nums;
+  overscroll-behavior: contain;
+}
+.ba-panel::backdrop { background: #040d19cf; }
+.ba-panel header {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; padding: 12px 18px; background: #1d3550; border-bottom: 2px solid #ffc85e;
+}
+.ba-panel h2, .ba-panel h3, .ba-panel p { margin: 0; }
+.ba-panel h2 { font-size: 20px; }
+.ba-panel h2 small { font-size: 12px; color: #b0ccdf; margin-left: 8px; }
+.ba-panel h3 { font-size: 15px; color: #f8d680; }
+.ba-panel p { font-size: 12px; color: #b9cde1; line-height: 1.5; }
+.ba-panel button { touch-action: manipulation; cursor: pointer; }
+.ba-panel button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.ba-duel-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 20px; gap: 16px; }
+.ba-duel section {
+  display: flex; flex-direction: column; gap: 12px; align-items: center;
+  justify-content: center; text-align: center; min-width: 0;
+}
+.ba-duel section + section { border-left: 1px solid #39516a; padding: 8px; }
+.ba-target, .ba-heat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.ba-target { width: min(28vh, 32vw, 206px); aspect-ratio: 1; }
+.ba-target button, .ba-pitches button {
+  font: inherit; color: #c5d8ee; background: #223a55; border: 1px solid #48647e; border-radius: 6px;
+}
+.ba-pitches { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px; }
+.ba-pitches button { padding: 6px 10px; font-size: 12px; }
+.ba-panel button[aria-pressed=true] { background: #ffcd56; color: #19273b; font-weight: bold; }
+.ba-target .focus { animation: ba-focus 1s ease-in-out infinite alternate; }
+@keyframes ba-focus { to { box-shadow: inset 0 0 0 4px #fff9df, 0 0 12px #ffc85eaa; } }
+.ba-ring, .ba-gauge { cursor: pointer; touch-action: manipulation; }
+.ba-ring { width: min(31vh, 34vw, 240px); display: block; }
+.ba-gauge { position: relative; width: 90%; height: 32px; border-radius: 6px; background: #bd4442; margin: 36px 0; }
+.ba-gauge span { position: absolute; top: 0; height: 100%; left: 50%; transform: translateX(-50%); background: #1c9e7c; }
+.ba-gauge span:nth-child(2) { background: #f7b32b; }
+.ba-gauge .ba-needle { width: 5px; background: white; top: -8px; height: calc(100% + 16px); box-shadow: 0 0 5px #10233b; }
+.ba-action { width: 90%; min-height: 46px; }
+.ba-box { width: min(1020px, 95vw); }
+.ba-box-body { padding: 16px; }
+.ba-scroll { overflow-x: auto; border: 1px solid #31475c; border-radius: 8px; }
+.ba-box table { width: 100%; text-align: center; border-collapse: collapse; font-size: 13px; white-space: nowrap; color: inherit; }
+.ba-box th, .ba-box td { padding: 6px 8px; }
+.ba-box thead { background: #294460; color: #cfe7f7; }
+.ba-box th:first-child { text-align: left; }
+.ba-box tbody tr:nth-child(even) { background: #182d44; }
+.ba-box strong { color: #ffdc88; }
+.ba-breakdown { display: grid; grid-template-columns: minmax(0, 1fr) 282px; gap: 18px; }
+.ba-breakdown h3 { margin: 14px 0 8px; }
+.ba-heat { margin: 10px 0; }
+.ba-heat > div { text-align: center; padding: 12px 1px; background: #223449; border-radius: 5px; }
+.ba-heat strong { color: white; font-size: 16px; }
+.ba-heat small { display: block; font-size: 11px; margin-top: 4px; }
+.ba-breakdown p + p { margin-top: 6px; }
+@media (max-width: 925px) {
+  .ba-breakdown { grid-template-columns: minmax(0, 1fr); }
+  .ba-heat { max-width: 340px; margin-inline: auto; }
+}
+@media (max-height: 480px) {
+  .ba-panel header { padding: 5px 10px; }
+  .ba-panel header .btn { font-size: 12px; min-height: 32px; padding: 4px 10px; }
+  .ba-panel h2 { font-size: 16px; }
+  .ba-panel h3 { font-size: 13px; }
+  .ba-duel-body, .ba-box-body { padding: 8px; }
+  .ba-duel section { gap: 5px; }
+  .ba-pitches button { font-size: 11px; padding: 4px 7px; }
+  .ba-ring { width: min(43vh, 170px); }
+  .ba-target { width: min(39vh, 158px); }
+  .ba-target button { font-size: 13px; padding: 2px; }
+  .ba-action { min-height: 36px; }
+  .ba-gauge { margin: 18px 0; }
+  .ba-panel p { font-size: 11px; }
+}
+@media (max-width: 740px) and (orientation: landscape) {
+  .match-screen-root .inning-scoreboard-wrap { justify-content: safe center; }
+  .match-screen-root .match-tools { display: grid; grid-template-columns: auto auto; gap: 3px 6px; }
+  .match-screen-root .match-tools > button { grid-row: 1 / 3; }
+  .match-screen-root .match-spirit-box { width: auto; }
+  .match-screen-root .match-top .btn-sm { padding: 1px 5px; }
+}
+@media (max-height: 350px) {
+  .ba-target { width: 34vh; }
+  .ba-ring { width: 36vh; }
+}

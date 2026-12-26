@@ -61,7 +61,7 @@ export const FieldLineupBoard: React.FC<Props> = ({ roster, state, onUpdateRoste
           .filter((p) => p.position === 'P' || p.isTwoWay)
           .sort((a, b) => {
             if (a.isStartingPitcher !== b.isStartingPitcher) return a.isStartingPitcher ? -1 : 1;
-            return getPlayerOverall(b) - getPlayerOverall(a);
+            return getPlayerOverall(b, state?.equipmentStars, state) - getPlayerOverall(a, state?.equipmentStars, state);
           })
       : activeCandidates
           .filter((p) => !p.isStartingPitcher)
@@ -72,7 +72,7 @@ export const FieldLineupBoard: React.FC<Props> = ({ roster, state, onUpdateRoste
             const aNat = a.position === selectedPos ? 0 : 1;
             const bNat = b.position === selectedPos ? 0 : 1;
             if (aNat !== bNat) return aNat - bNat;
-            return getPlayerOverall(b) - getPlayerOverall(a);
+            return getPlayerOverall(b, state?.equipmentStars, state) - getPlayerOverall(a, state?.equipmentStars, state);
           });
 
   const handleSelectCandidate = (candidateId: string) => {
@@ -303,7 +303,7 @@ export const FieldLineupBoard: React.FC<Props> = ({ roster, state, onUpdateRoste
               <b>
                 {selectedPos}（{POSITION_COORDS[selectedPos].label}）
               </b>{' '}
-              当前：{selectedOccupant ? `${selectedOccupant.name} (战力${getPlayerOverall(selectedOccupant)})` : '空缺'}
+              当前：{selectedOccupant ? `${selectedOccupant.name} (战力${getPlayerOverall(selectedOccupant, state?.equipmentStars, state)})` : '空缺'}
             </span>
             <span className="field-swap-tip">
               {selectedPos === 'P' ? '点击投手切换先发' : '点击可替换替补或互换守位'}
@@ -331,7 +331,7 @@ export const FieldLineupBoard: React.FC<Props> = ({ roster, state, onUpdateRoste
                     {cand.name}
                     <small>
                       {' '}
-                      ({cand.position}·{getPlayerOverall(cand)}·
+                      ({cand.position}·{getPlayerOverall(cand, state?.equipmentStars, state)}·
                       {aptGrade === 'C' ? '⚠️陌生' : `适任${aptGrade}`})
                     </small>
                   </span>
@@ -358,7 +358,7 @@ export const FieldLineupBoard: React.FC<Props> = ({ roster, state, onUpdateRoste
         <div className="field-order-list">
           {lineupBatters.map((p) => {
             const order = p.battingOrder ?? 1;
-            const s = getEffectiveStats(p);
+            const s = getEffectiveStats(p, state?.equipmentStars, state);
             const fieldPos = fieldingPosByPlayerId[p.id] ?? p.position;
             const isHighlighted = selectedOccupant?.id === p.id;
             return (

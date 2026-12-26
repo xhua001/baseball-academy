@@ -1,4 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
+import { getTrainingFatigue } from '../engine/coachTalentEngine';
+import React, { useRef, useState } from 'react';
 import { GameState } from '../engine/types';
 import { ExtractionCampSession } from '../data/breakthroughs';
 import {
@@ -26,7 +27,7 @@ export const TrainingCampModal: React.FC<TrainingCampModalProps> = ({
   const [session, setSession] = useState<ExtractionCampSession>(() =>
     createExtractionCampSession(state.year, season, state)
   );
-  const teamRating = useMemo(() => getTeamRating(state.roster), [state.roster]);
+  const teamRating = getTeamRating(state.roster, state.equipmentStars, state);
 
   const currentCell = session.cells.find(
     (c) => c.gx === session.playerX && c.gy === session.playerY
@@ -198,7 +199,7 @@ export const TrainingCampModal: React.FC<TrainingCampModalProps> = ({
                     💫 体力耗尽 · 紧急抬回营地
                   </div>
                   <div style={{ fontSize: 12, color: '#475569', margin: '4px 0 8px' }}>
-                    仅保留保险箱前 {session.safePocketSlots} 件及 40% 其余战利品，全队疲劳 +20%。
+                    仅保留保险箱前 {session.safePocketSlots} 件及 40% 其余战利品，全队疲劳 +{getTrainingFatigue(state, 20)}%。
                   </div>
                   <button
                     type="button"

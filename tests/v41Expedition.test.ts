@@ -155,7 +155,7 @@ describe('v4.1 野外探险', () => {
     expect(tactics.gain).toBe(summer.gain + 8);
     expect(business.bag.coins).toBeGreaterThan(summer.bag.coins * 1.44);
     expect(business.bag.sponsor).toBeGreaterThan(summer.bag.sponsor);
-    expect(photo.bag.reputation).toBe(Math.floor(summer.bag.reputation * 1.4));
+    expect(photo.bag.reputation).toBe(Math.floor(summer.bag.reputation * 1.2));
     expect(photo.report).toBe(true);
     expect(summer.report).toBe(false);
     expect(luck.bag.gear.length).toBeGreaterThan(summer.bag.gear.length);

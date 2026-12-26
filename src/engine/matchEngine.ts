@@ -1,5 +1,6 @@
 import {
   ClutchPrompt,
+  ClutchDuelOutcome,
   EquipmentDef,
   GameState,
   MatchState,
@@ -9,6 +10,10 @@ import {
   RivalSchoolDef,
   TrainingPointType,
 } from './types';
+import { isCorner, pitchChoices, shouldTriggerClutchDuel, type DuelSettings } from './clutchDuelEngine';
+import { createBoxScore, enterPitcher, moveRunners, pitchSample, recordAppearance } from './matchBoxScore';
+import { getCoachTalentBonuses } from './coachTalentEngine';
+import { PITCH_MAP } from '../data/pitches';
 import { seasonOf } from './awardsEngine';
 import { EQUIPMENT_MAP } from '../data/traits';
 import { getEffectiveStats } from './protagonist';
@@ -93,7 +98,7 @@ export const TACTIC_META: Record<
   },
   manager_cheer: {
     name: '经理人应援',
-    desc: '每场限1次（需经理人Lv.4）：发动专属强力应援！',
+    desc: '经理人 Lv.4 可发动专属强力应援！',
     isOffense: true,
     isSpecial: true,
   },
@@ -115,6 +120,10 @@ function getStartingPitcher(roster: Player[]): Player {
   );
 }
 
+export function hasSummerGuard(state: GameState) {
+  return state.roster.some(p => p.equipmentIds.includes('heirloom_xiaoxia'));
+}
+
 export function createMatchState(
   state: GameState,
   rival: RivalSchoolDef,
@@ -122,13 +131,16 @@ export function createMatchState(
   roundName: string
 ): MatchState {
   const pitcher = getStartingPitcher(state.roster);
-  const pStats = getEffectiveStats(pitcher, state.equipmentStars);
+  const pStats = getEffectiveStats(pitcher, state.equipmentStars, state);
+  const lineup = getLineup(state.roster);
 
   return {
     rival,
     tournament,
     roundName,
     zone: createZone(),
+    boxScore: createBoxScore(lineup, pitcher),
+    clutchDuelCount: 0,
     inning: 1,
     isTop: true, // Top = rival bats, Bottom = player bats
     outs: 0,
@@ -140,11 +152,14 @@ export function createMatchState(
     playerHits: 0,
     rivalHits: 0,
     playerBatterIdx: 0,
-    participantIds: Array.from(new Set([...getLineup(state.roster).map(p => p.id), pitcher.id])),
+    participantIds: Array.from(new Set([...lineup.map(p => p.id), pitcher.id])),
     pitcherId: pitcher.id,
     pitcherStaminaLeft: Math.max(40, pStats.stamina + 25),
-    spiritGauge: HEROINE_IDS.some(id => getHeroineActivePerks(state, id).guard) ? 50 : 35,
+    spiritGauge: (HEROINE_IDS.some(id => getHeroineActivePerks(state, id).guard) ? 50 : 35)
+      + (hasSummerGuard(state) ? Math.round(15 * getCoachTalentBonuses(state).heirloomMultiplier) : 0),
     managerCheerUsed: false,
+    managerCheerCount: 0,
+    crisisCheerCount: 0,
     speed: 1,
     pausedForClutch: null,
     pendingTactic: null,
@@ -168,25 +183,8 @@ export function createMatchState(
   };
 }
 
-function advanceRunners(
-  bases: [boolean, boolean, boolean],
-  advanceBy: number
-): { newBases: [boolean, boolean, boolean]; runs: number } {
-  let runs = 0;
-  const next: [boolean, boolean, boolean] = [false, false, false];
-  for (let i = 2; i >= 0; i--) {
-    if (bases[i]) {
-      const dest = i + advanceBy;
-      if (dest >= 3) runs += 1;
-      else next[dest] = true;
-    }
-  }
-  if (advanceBy >= 4) {
-    runs += 1;
-  } else if (advanceBy >= 1) {
-    next[advanceBy - 1] = true;
-  }
-  return { newBases: next, runs };
+function managerCheerCount(match: MatchState) {
+  return match.managerCheerCount ?? Number(match.managerCheerUsed);
 }
 
 function buildClutchPrompt(
@@ -196,9 +194,10 @@ function buildClutchPrompt(
   pitcher: Player
 ): ClutchPrompt {
   const isPlayerBatting = !match.isTop;
-  const pMaxStam = Math.max(40, getEffectiveStats(pitcher, state.equipmentStars).stamina + 25);
+  const pMaxStam = Math.max(40, getEffectiveStats(pitcher, state.equipmentStars, state).stamina + 25);
   const staminaPct = Math.round((match.pitcherStaminaLeft / pMaxStam) * 100);
   const bonuses = getManagerPassiveBonuses(state);
+  const canCheer = bonuses.canUseActiveSkill && managerCheerCount(match) < getCoachTalentBonuses(state).cheerMaxTriggers;
   const [b1, b2, b3] = match.bases;
   const basesLoaded = b1 && b2 && b3;
   const runnerInScoring = b2 || b3;
@@ -208,7 +207,7 @@ function buildClutchPrompt(
     if ((b1 || b2 || b3) && match.outs < 2) tactics.push('bunt');
     if ((b1 || b2) && match.outs < 2) tactics.push('steal');
     if (match.spiritGauge >= 60) tactics.push('youth_spirit');
-    if (bonuses.canUseActiveSkill && !match.managerCheerUsed) {
+    if (canCheer) {
       tactics.push('manager_cheer');
     }
 
@@ -220,7 +219,7 @@ function buildClutchPrompt(
     } else if (b3 && match.outs < 2) {
       recommended = 'contact_hit';
       hint = '三垒有人且不到2出局！推荐【巧打安打】或【牺牲触击】大概率送回1分！';
-    } else if (batter && getEffectiveStats(batter, state.equipmentStars).power >= 75) {
+    } else if (batter && getEffectiveStats(batter, state.equipmentStars, state).power >= 75) {
       recommended = 'power_swing';
       hint = `${batter.name} 力量出众！推荐【全力强振】冲击全垒打！`;
     }
@@ -252,7 +251,7 @@ function buildClutchPrompt(
       'change_pitcher',
     ];
     if (match.spiritGauge >= 60) tactics.push('youth_spirit');
-    if (bonuses.canUseActiveSkill && !match.managerCheerUsed) {
+    if (canCheer) {
       tactics.push('manager_cheer');
     }
 
@@ -264,7 +263,7 @@ function buildClutchPrompt(
     } else if (b3 && match.outs < 2) {
       recommended = 'infield_in';
       hint = '对手三垒有人！推荐【趋前防守】封锁本垒得分路线。';
-    } else if (pitcher.isEasterEggSSR || getEffectiveStats(pitcher, state.equipmentStars).velocity >= 148) {
+    } else if (pitcher.isEasterEggSSR || getEffectiveStats(pitcher, state.equipmentStars, state).velocity >= 148) {
       recommended = 'pitch_challenge';
       hint = `王牌 ${pitcher.name} 球威惊人！推荐【正面决胜】直接三振对手！`;
     }
@@ -294,10 +293,11 @@ function buildClutchPrompt(
 export function shouldTriggerClutch(
   match: MatchState,
   pitcher: Player,
-  equipmentStars?: Record<string, number>
+  equipmentStars?: Record<string, number>,
+  state?: GameState
 ): boolean {
   if (match.finished || match.pendingTactic) return false;
-  const pMaxStam = Math.max(40, getEffectiveStats(pitcher, equipmentStars).stamina + 25);
+  const pMaxStam = Math.max(40, getEffectiveStats(pitcher, equipmentStars, state).stamina + 25);
   const staminaPct = (match.pitcherStaminaLeft / pMaxStam) * 100;
   const [b1, b2, b3] = match.bases;
   const basesLoaded = b1 && b2 && b3;
@@ -325,7 +325,8 @@ function isMaxGear(state: GameState, player: Player, slot: EquipmentDef['slot'])
 }
 
 function energyCost(state: GameState, player: Player, cost: number) {
-  const summer = player.equipmentIds.includes('heirloom_xiaoxia') ? 0.7 : 1;
+  const summer = player.equipmentIds.includes('heirloom_xiaoxia')
+    ? 1 - .30 * getCoachTalentBonuses(state).heirloomMultiplier : 1;
   const wing = player.equipmentIds.includes('sonic_wing_cleats') ? 0.8 : 1;
   const forged = isMaxGear(state, player, 'cleats') ? 0.88 : 1;
   return Math.round(cost * summer * wing * forged * 100) / 100;
@@ -334,33 +335,52 @@ function energyCost(state: GameState, player: Player, cost: number) {
 // The engine resolves a plate appearance in one step. Simulate its pitch count
 // only when the notebook can affect the duel. Outs are not strikes.
 export function duelEquipment(state: GameState, player: Player, match: MatchState, twoStrikes = false) {
-  const stats = getEffectiveStats(player, state.equipmentStars);
+  const baseStats = getEffectiveStats(player, state.equipmentStars, state);
+  const { defenseBonus, heirloomMultiplier } = getCoachTalentBonuses(state);
+  const stats = { ...baseStats, defense: baseStats.defense * (1 + defenseBonus) };
   const items = player.equipmentIds;
   const highlight = items.includes('heirloom_zhixia') &&
-    ((match.inning >= 7 && match.inning <= 9) || match.bases.every(Boolean) || match.playerScore === match.rivalScore);
+    (match.inning >= 7 || match.bases.every(Boolean) || match.playerScore === match.rivalScore);
   const tactic = items.includes('heirloom_zhiqiu') && (match.bases[1] || match.bases[2] || twoStrikes);
   const prestige = items.includes('heirloom_zhaoning') &&
-    (!!getRivalForSchool(match.rival.id) || (match.tournament !== 'practice' && match.rival.teamRating >= 80));
+    (!!match.rival.proWorldAce || !!getRivalForSchool(match.rival.id) || (match.tournament !== 'practice' && match.rival.teamRating >= 80));
+  const highlightMult = 1 + .16 * heirloomMultiplier;
+  const prestigeMult = 1 + .18 * heirloomMultiplier;
   if (highlight) {
-    for (const key of Object.keys(stats) as (keyof typeof stats)[]) stats[key] *= 1.16;
+    for (const key of Object.keys(stats) as (keyof typeof stats)[]) {
+      if (key !== 'velocity') stats[key] *= highlightMult;
+    }
   }
   if (tactic) {
-    stats.control *= 1.18;
-    stats.contact *= 1.18;
+    stats.control *= 1 + .18 * heirloomMultiplier;
+    stats.contact *= 1 + .18 * heirloomMultiplier;
   }
-  if (prestige) {
-    stats.velocity *= 1.18;
-    stats.power *= 1.18;
-  }
+  if (prestige) stats.power *= prestigeMult;
+  const velocityMult = (highlight ? highlightMult : 1) * (prestige ? prestigeMult : 1);
+  stats.velocity = Math.min(168, 108 + (baseStats.velocity - 108) * velocityMult);
   if ((match.inning >= 7 || match.bases.every(Boolean)) && isMaxGear(state, player, 'charm')) {
     stats.control += 6;
     stats.contact += 6;
   }
   return {
-    stats, highlight, tactic, prestige,
-    opponent: match.rival.teamRating - (prestige ? 6 : 0),
-    slugging: items.includes('heirloom_yuzhi') ? 1.15 : 1,
+    baseStats, stats, highlight, tactic, prestige,
+    opponent: match.rival.teamRating - (prestige ? 6 * heirloomMultiplier : 0),
+    slugging: items.includes('heirloom_yuzhi') ? 1 + .15 * heirloomMultiplier : 1,
   };
+}
+
+// The outcome roll checks homers first. Always reserve a share of hits for 1B/2B.
+export function homeRunProbability(hitProb: number, rawHrProb: number, multiplier: number) {
+  return Math.min(0.36, hitProb * 0.65, Math.max(0.02, rawHrProb) * multiplier);
+}
+
+// Preserve 27% hits and 4% HR at parity. The tails approach a floor gradually,
+// so even a late-game ace can still benefit from a signature move or Zone.
+export function pitchingProbabilities(pitchPower: number, opponent: number, tacticMult = 1) {
+  const edge = pitchPower - opponent;
+  const hitProb = (0.05 + 0.50 / (1 + (0.28 / 0.22) * Math.exp(edge / 30))) / tacticMult;
+  const hrProb = 0.003 + 0.157 / (1 + (0.12 / 0.037) * Math.exp(edge / 23));
+  return { hitProb, hrProb: Math.min(hitProb * 0.65, hrProb) };
 }
 
 export function stepMatchPlateAppearance(
@@ -368,9 +388,16 @@ export function stepMatchPlateAppearance(
   state: GameState,
   chosenTactic?: MatchTactic | null,
   skipClutchCheck = false,
-  reducedMotion = false
+  reducedMotion = false,
+  duelResult?: ClutchDuelOutcome,
+  settings?: DuelSettings
 ): MatchState {
-  if (match.finished) return match;
+  if (match.finished || match.boxScore.settlement) return match;
+  const pending = match.clutchDuel;
+  if (pending && !skipClutchCheck && !duelResult) return match;
+  match.clutchDuel = undefined;
+  match.lastVoiceCue = undefined;
+  match.zoneAwakened = false;
   match.lastCutin = null;
   match.duelDisplay = undefined;
 
@@ -380,21 +407,24 @@ export function stepMatchPlateAppearance(
     getStartingPitcher(state.roster);
   const batter = lineup[match.playerBatterIdx % lineup.length];
 
+  const talents = getCoachTalentBonuses(state);
   const tactic = chosenTactic ?? match.pendingTactic;
   match.pausedForClutch = null;
   match.pendingTactic = null;
 
   // Check clutch moment if no tactic already applied
-  if (!tactic && !skipClutchCheck && shouldTriggerClutch(match, pitcher, state.equipmentStars)) {
+  if (!duelResult && !pending && !tactic && !skipClutchCheck && shouldTriggerClutch(match, pitcher, state.equipmentStars, state)) {
     // The active manager is on the sideline. A passive cheer is separate from her manual skill.
     const heroineId = heroineForManager(state.activeManagerId);
     const crisis = (match.isTop && match.bases.every(Boolean) && match.playerScore - match.rivalScore <= 3)
       || (match.inning >= 7 && match.playerScore < match.rivalScore);
-    if (crisis && heroineId && !match.crisisCheerUsed && match.spiritGauge < 100) {
+    const cheers = match.crisisCheerCount ?? Number(!!match.crisisCheerUsed);
+    if (crisis && heroineId && cheers < talents.cheerMaxTriggers && match.spiritGauge < 100) {
       const cheer = evaluateMatchCutin({
         ...match, play: 'crisis', heroineId, bondLevel: state.romance[heroineId].bondLevel,
       });
       if (cheer) {
+        match.crisisCheerCount = cheers + 1;
         match.crisisCheerUsed = true;
         match.spiritGauge = 100;
         match.lastCutin = reducedMotion ? null : cheer;
@@ -406,6 +436,45 @@ export function stepMatchPlateAppearance(
     return match;
   }
 
+  const relief = tactic === 'change_pitcher' && match.isTop ? state.roster.find(
+    p => p.id !== pitcher.id && (p.position === 'P' || p.isTwoWay) && p.suspendedMonths === 0
+  ) : undefined;
+  const actor = match.isTop ? relief ?? pitcher : batter;
+  const crisis = match.bases.every(Boolean) ||
+    (match.inning >= 7 && Math.abs(match.playerScore - match.rivalScore) <= 2);
+  const signature = state.v4Gameplay.signatures[actor.id];
+  const mode = match.isTop ? 'pitching' : 'batting';
+  // A tactic prompt comes first. Defer all costs and runner changes until
+  // manual input or one-click auto resolves this same plate appearance.
+  const specialPlay = tactic === 'intentional_walk' || tactic === 'steal' ||
+    (tactic === 'bunt' && match.outs < 2 && match.bases.some(Boolean));
+  if (settings && !pending && !duelResult && !specialPlay && !reducedMotion &&
+      shouldTriggerClutchDuel(match, { ...state, settings }, !match.isTop)) {
+    const preview = beginDuel(match.zone, actor.id, match.isTop ? 'pitch' : 'batting', crisis,
+      signature, duelEquipment(state, actor, match).highlight, talents);
+    const insight = actor.equipmentIds.includes('heirloom_zhiqiu') || state.romance.zhiqiu.bondLevel >= 3;
+    const sample = pitchSample(match);
+    match.clutchDuel = {
+      mode, playerId: actor.id, targetZone: sample.zone, insight, zoneActive: preview.turns > 0,
+      focusZone: insight || sample.hint ? sample.zone : (sample.zone + 1) % 9,
+    };
+    match.pendingTactic = tactic;
+    match.clutchDuelCount++;
+    return match;
+  }
+  const grade = duelResult?.grade;
+  const target = duelResult?.targetZone;
+  const zone = target !== undefined && Number.isInteger(target) && target >= 0 && target < 9
+    ? target : pitchSample(match).zone;
+  const corner = isCorner(zone);
+  const landingZone = match.isTop && grade === 'miss' ? 4 : zone;
+  const pitch = match.isTop && duelResult
+    ? pitchChoices(actor, state).find(p => p.id === duelResult.pitchId) : undefined;
+  if (grade) {
+    const label = { perfect: '完美', good: '扎实', miss: match.isTop ? '失投' : '挥空' }[grade];
+    match.logs.push({ inning: match.inning, isTop: match.isTop, highlight: 'special',
+      text: `一球决胜 · ${actor.name} ${pitch?.name ?? '挥棒'} · ${label}（第 ${landingZone + 1} 格）` });
+  }
   // Handle special tactics before plate appearance resolution
   const tacticMult = tactic ? getHeroineActivePerks(state, 'zhiqiu').multiplier : 1;
   const protectedRival = getHeroineActivePerks(state, 'lu_zhaoning').maxed && !!getRivalForSchool(match.rival.id);
@@ -421,7 +490,8 @@ export function stepMatchPlateAppearance(
     bonusHR += 0.22;
     bonusDefense += 26;
     specialLabel = '🔥【青春魂·必杀】发动！';
-  } else if (tactic === 'manager_cheer' && !match.managerCheerUsed) {
+  } else if (tactic === 'manager_cheer' && managerCheerCount(match) < talents.cheerMaxTriggers) {
+    match.managerCheerCount = managerCheerCount(match) + 1;
     match.managerCheerUsed = true;
     const activeMgr = MANAGER_MAP[state.activeManagerId];
     if (state.activeManagerId === 'xiaoxia') {
@@ -445,13 +515,11 @@ export function stepMatchPlateAppearance(
       highlight: 'special',
     });
   } else if (tactic === 'change_pitcher' && match.isTop) {
-    const relief = state.roster.find(
-      (p) => p.id !== pitcher.id && (p.position === 'P' || p.isTwoWay) && p.suspendedMonths === 0
-    );
     if (relief) {
       match.pitcherId = relief.id;
+      enterPitcher(match.boxScore, relief);
       if (match.participantIds && !match.participantIds.includes(relief.id)) match.participantIds.push(relief.id);
-      match.pitcherStaminaLeft = Math.max(45, getEffectiveStats(relief, state.equipmentStars).stamina + 25);
+      match.pitcherStaminaLeft = Math.max(45, getEffectiveStats(relief, state.equipmentStars, state).stamina + 25);
       match.logs.push({
         inning: match.inning,
         isTop: true,
@@ -467,14 +535,8 @@ export function stepMatchPlateAppearance(
       });
     }
   } else if (tactic === 'intentional_walk' && match.isTop) {
-    const [b1, b2, b3] = match.bases;
-    const runs = b1 && b2 && b3 ? 1 : 0;
-    match.bases = [true, b1 || b2, (b1 && b2) || b3];
-    if (runs > 0) {
-      match.rivalScore += runs;
-      match.rivalInningScores[match.inning - 1] =
-        (match.rivalInningScores[match.inning - 1] || 0) + runs;
-    }
+    const runs = moveRunners(match, 1, pitcher.id, true);
+    recordAppearance(match, pitcher, 'intentionalWalk', runs);
     match.logs.push({
       inning: match.inning,
       isTop: true,
@@ -484,17 +546,14 @@ export function stepMatchPlateAppearance(
           : `🛡️ 敬远保送对手强打，准备抓下一棒制造双杀。`,
       highlight: runs > 0 ? 'score' : 'out',
     });
-    return match;
+    return checkHalfInningEnd(match, state);
   }
 
   // Only actual duels spend a turn. A paused prompt, walk or baserunning play does not.
-  const actor = match.isTop ? state.roster.find(p => p.id === match.pitcherId) ?? pitcher : batter;
   const twoStrikes = actor.equipmentIds.includes('heirloom_zhiqiu') && Math.random() < 0.4;
   const gear = duelEquipment(state, actor, match, twoStrikes);
-  const crisis = gear.highlight || match.bases.every(Boolean) ||
-    (match.inning >= 7 && Math.abs(match.playerScore - match.rivalScore) <= 2);
   const duel = beginDuel(match.zone, actor.id, match.isTop ? 'pitch' : 'batting', crisis,
-    state.v4Gameplay.signatures[actor.id]);
+    match.isTop && grade && pitch?.id !== signature?.id ? undefined : signature, gear.highlight, talents);
   const rival = getRivalForSchool(match.rival.id);
   const bond = rival && actor.isProtagonist && crisis ? state.v4Gameplay.duoBonds[rival.id] ?? 0 : 0;
   const combo = rival && bond ? CAMP_DRILLS[rival.id].combo : undefined;
@@ -537,37 +596,25 @@ export function stepMatchPlateAppearance(
       bonusHR -= 0.04;
     } else if (tactic === 'bunt') {
       if (match.outs < 2 && (b1 || b2 || b3)) {
-        const { newBases, runs } = advanceRunners(match.bases, 1);
-        // Remove batter from 1st base since it's a sacrifice bunt
-        newBases[0] = false;
-        match.bases = newBases;
-        match.outs += 1;
-        if (runs > 0) {
-          match.playerScore += runs;
-          match.playerInningScores[match.inning - 1] =
-            (match.playerInningScores[match.inning - 1] || 0) + runs;
-        }
+        const runs = moveRunners(match, 1, null);
+        match.outs++;
+        recordAppearance(match, batter, 'sacrifice', runs);
         match.logs.push({
           inning: match.inning,
           isTop: false,
           text: `⚾ ${batter.name} 精准牺牲触击成功！${runs > 0 ? `跑者冲回本垒得 ${runs} 分！` : '跑者稳步推进！'}`,
           highlight: runs > 0 ? 'score' : 'hit',
         });
-        match.playerBatterIdx += 1;
         match.lastPlayAnim = { type: 'hit', label: '牺牲触击成功', timestamp: Date.now() };
         return checkHalfInningEnd(match, state);
       }
     } else if (tactic === 'steal' && (b1 || b2)) {
       const stealChance = Math.min(0.9, (0.45 + bStats.speed / 160 + (batter.traits.includes('speedster') ? 0.2 : 0)) * tacticMult);
       if (Math.random() < stealChance) {
-        const { newBases, runs } = advanceRunners(match.bases, 1);
-        newBases[0] = false;
-        match.bases = newBases;
-        if (runs > 0) {
-          match.playerScore += runs;
-          match.playerInningScores[match.inning - 1] =
-            (match.playerInningScores[match.inning - 1] || 0) + runs;
+        for (const id of match.boxScore.runnerIds) {
+          if (id && match.boxScore.batters[id]) match.boxScore.batters[id].sb++;
         }
+        const runs = moveRunners(match, 1, null);
         match.logs.push({
           inning: match.inning,
           isTop: false,
@@ -582,6 +629,7 @@ export function stepMatchPlateAppearance(
         }
       } else {
         match.outs += 1;
+        match.boxScore.runnerIds[b2 ? 1 : 0] = null;
         match.bases = b2 ? [b1, false, b3] : [false, b2, b3];
         match.logs.push({
           inning: match.inning,
@@ -597,30 +645,25 @@ export function stepMatchPlateAppearance(
     const rivalPitchRating = gear.opponent;
     power = effective(power);
     contact = effective(contact);
-    const hitProb = Math.min(
+    const baseHit = Math.min(
       0.68,
       Math.max(0.14, (0.28 + (contact + bonusAttack - rivalPitchRating) / 165) * tacticMult)
     );
-    const hrProb = gear.slugging * (isMaxGear(state, batter, 'bat') ? 1.08 : 1) * Math.min(
-      0.34,
-      Math.max(0.02, 0.05 + (power + bonusAttack - rivalPitchRating) / 260 + bonusHR)
+    const hitProb = grade === 'perfect' ? 1 : grade === 'good' ? Math.min(.88, baseHit + .24)
+      : grade === 'miss' ? baseHit * .45 : baseHit;
+    const hrProb = grade === 'perfect' ? Math.min(.82, .48 + power / 400) : homeRunProbability(
+      hitProb, 0.05 + (power + bonusAttack - rivalPitchRating) / 260 + bonusHR,
+      gear.slugging * (isMaxGear(state, batter, 'bat') ? 1.08 : 1)
     );
 
     const roll = Math.random();
     if (roll < hrProb) {
-      const { newBases, runs } = advanceRunners(match.bases, 4);
+      const runs = 1 + match.bases.filter(Boolean).length;
       match.lastCutin = evaluateMatchCutin({
         ...match, play: 'hr', name: batter.name, power: power + bonusAttack, runs, reducedMotion,
       });
-      match.bases = newBases;
-      match.playerScore += runs;
-      match.playerInningScores[match.inning - 1] =
-        (match.playerInningScores[match.inning - 1] || 0) + runs;
-      match.playerHits += 1;
-      batter.careerHR += 1;
-      seasonOf(batter).hr++;
-      batter.careerHits += 1;
-      seasonOf(batter).hits++;
+      moveRunners(match, 4, batter.id);
+      recordAppearance(match, batter, 4, runs, zone);
       match.spiritGauge = Math.min(
         100,
         match.spiritGauge + (batter.traits.includes('dual_legend') ? 30 : 18)
@@ -642,20 +685,18 @@ export function stepMatchPlateAppearance(
         isGrandSlam: runs === 4,
       };
     } else if (roll < hitProb) {
-      const basesGain = Math.random() < (0.28 + power / 320) * gear.slugging ? 2 : 1;
-      const { newBases, runs } = advanceRunners(match.bases, basesGain);
-      match.bases = newBases;
-      match.playerScore += runs;
-      match.playerInningScores[match.inning - 1] =
-        (match.playerInningScores[match.inning - 1] || 0) + runs;
-      match.playerHits += 1;
-      batter.careerHits += 1;
-      seasonOf(batter).hits++;
+      // Stacked traits and Zone must still leave room for singles on a non-HR hit.
+      const doubleChance = Math.min(0.9, (0.28 + power / 320) * gear.slugging);
+      const distance = Math.random();
+      const basesGain = distance < Math.min(.065, bStats.speed / 1600) ? 3 :
+        grade === 'perfect' || distance < doubleChance ? 2 : 1;
+      const runs = moveRunners(match, basesGain, batter.id);
+      recordAppearance(match, batter, basesGain, runs, zone);
       match.spiritGauge = Math.min(100, match.spiritGauge + 10);
       match.logs.push({
         inning: match.inning,
         isTop: false,
-        text: `${specialLabel} ✨ ${batter.name} 击出${basesGain === 2 ? '二垒长打' : '清脆安打'}！${runs > 0 ? `送回 ${runs} 分！` : ''}`,
+        text: `${specialLabel} ✨ ${batter.name} 击出${basesGain === 3 ? '三垒长打' : basesGain === 2 ? '二垒长打' : '清脆安打'}！${runs > 0 ? `送回 ${runs} 分！` : ''}`,
         highlight: runs > 0 ? 'score' : 'hit',
       });
       match.lastPlayAnim = {
@@ -663,25 +704,31 @@ export function stepMatchPlateAppearance(
         label: runs > 0 ? `安打得分 +${runs}` : '安打上垒',
         timestamp: Date.now(),
       };
+    } else if (roll < hitProb + .035 && grade !== 'miss') {
+      const runs = moveRunners(match, 1, batter.id, true);
+      recordAppearance(match, batter, 'walk', runs, zone);
+      match.logs.push({ inning: match.inning, isTop: false, text: `${batter.name} 选到四坏保送。` });
+      match.lastPlayAnim = { type: 'special', label: '四坏保送', timestamp: Date.now() };
     } else {
+      const isK = roll >= (grade === 'miss' ? .48 : .84);
+      recordAppearance(match, batter, isK ? 'strikeout' : 'out', 0, zone);
       match.outs += 1;
       match.spiritGauge = Math.min(100, match.spiritGauge + 4);
       match.logs.push({
         inning: match.inning,
         isTop: false,
-        text: `⚾ ${batter.name} 击球被外野手稳稳接杀（${match.outs}出局）。`,
+        text: isK ? `⚾ ${batter.name} 三振出局！` : `⚾ ${batter.name} 击球被外野手稳稳接杀（${match.outs}出局）。`,
         highlight: 'out',
       });
-      match.lastPlayAnim = { type: 'out', label: '接杀出局', timestamp: Date.now() };
+      match.lastPlayAnim = { type: 'out', label: isK ? '三振出局' : '接杀出局', timestamp: Date.now() };
     }
-    match.playerBatterIdx += 1;
   } else {
     // === RIVAL BATTING (PLAYER PITCHING) ===
     const curPitcher = actor;
     const pStats = gear.stats;
     const activeChem = computeActiveChemistry(state);
     const arsenalBonus = computePitchArsenalMatchBonus(curPitcher);
-    const pMaxStam = Math.max(40, pStats.stamina + 25);
+    const pMaxStam = Math.max(40, gear.baseStats.stamina + 25);
     const fatiguePenalty = protectedRival && match.inning >= 8 ? 0 :
       match.pitcherStaminaLeft <= pMaxStam * 0.25 ? 16 : 0;
 
@@ -711,26 +758,24 @@ export function stepMatchPlateAppearance(
     if (tactic === 'infield_in') pitchPower += 8;
     pitchPower = effective(pitchPower);
 
-    const staminaCost = energyCost(state, curPitcher, curPitcher.traits.includes('iron_arm') ? 4 : 6);
+    const staminaCost = energyCost(state, curPitcher, (curPitcher.traits.includes('iron_arm') ? 4 : 6) * talents.pitcherStaminaMultiplier);
     match.pitcherStaminaLeft = Math.max(0, match.pitcherStaminaLeft - staminaCost);
 
-    const rivalHitProb = Math.min(
-      0.55,
-      Math.max(0.11, (0.27 + (gear.opponent - pitchPower) / 160) / tacticMult)
-    );
-    const rivalHrProb = Math.min(
-      0.16,
-      Math.max(0.01, 0.04 + (gear.opponent - pitchPower) / 310)
-    );
+    const base = pitchingProbabilities(pitchPower, gear.opponent, tacticMult);
+    const breaking = pitch && PITCH_MAP[pitch.id];
+    const suppression = grade === 'perfect' ? (corner ? .14 : .32) : grade === 'good' ? .68 : 1;
+    const rawHitProb = grade === 'miss' ? Math.min(.85, base.hitProb + .28) : base.hitProb * suppression;
+    const rivalHrProb = grade === 'miss' ? base.hrProb + .14 :
+      base.hrProb * suppression * (1 - (breaking?.sluggingSuppress ?? 0));
+    // Fielding can take away a ball in play, never a home run.
+    const rivalHitProb = rivalHrProb + (rawHitProb - rivalHrProb) * (1 - talents.defenseBonus);
+    const kBonus = grade === 'perfect' ? (corner ? .48 : .27) :
+      grade === 'good' ? (corner ? .2 : .12) : grade === 'miss' ? -.25 : 0;
 
     const roll = Math.random();
     if (roll < rivalHrProb) {
-      const { newBases, runs } = advanceRunners(match.bases, 4);
-      match.bases = newBases;
-      match.rivalScore += runs;
-      match.rivalInningScores[match.inning - 1] =
-        (match.rivalInningScores[match.inning - 1] || 0) + runs;
-      match.rivalHits += 1;
+      const runs = moveRunners(match, 4, curPitcher.id);
+      recordAppearance(match, curPitcher, 4, runs, landingZone);
       match.logs.push({
         inning: match.inning,
         isTop: true,
@@ -748,12 +793,8 @@ export function stepMatchPlateAppearance(
       };
     } else if (roll < rivalHitProb) {
       const basesGain = Math.random() < 0.24 ? 2 : 1;
-      const { newBases, runs } = advanceRunners(match.bases, basesGain);
-      match.bases = newBases;
-      match.rivalScore += runs;
-      match.rivalInningScores[match.inning - 1] =
-        (match.rivalInningScores[match.inning - 1] || 0) + runs;
-      match.rivalHits += 1;
+      const runs = moveRunners(match, basesGain, curPitcher.id);
+      recordAppearance(match, curPitcher, basesGain, runs, landingZone);
       match.logs.push({
         inning: match.inning,
         isTop: true,
@@ -762,36 +803,42 @@ export function stepMatchPlateAppearance(
       });
       match.lastPlayAnim = { type: 'hit', label: '对手安打', timestamp: Date.now() };
     } else {
-      const isK = Math.random() < 0.45 + (pStats.velocity - 130) / 100 + (gear.tactic ? 0.12 : 0);
-      const doublePlay = !isK && match.bases[0] && match.outs < 2 &&
-        isMaxGear(state, curPitcher, 'glove') && Math.random() < 0.1;
+      const isK = Math.random() < Math.min(0.82, 0.45 + (pStats.velocity - 130) / 100 +
+        (gear.tactic ? 0.12 : 0) + kBonus + (breaking?.strikeoutBonus ?? 0));
+      const canTurnTwo = !isK && match.bases[0] && match.outs < 2;
+      const maxGlove = canTurnTwo && (isMaxGear(state, curPitcher, 'glove') ||
+        lineup.some(p => p.battingOrder !== null && isMaxGear(state, p, 'glove')));
+      const doublePlayChance = (maxGlove ? .10 : 0) + talents.defenseBonus;
+      const doublePlay = canTurnTwo && doublePlayChance > 0 && Math.random() < doublePlayChance;
       // Reuse the existing outcome roll. Only an exceptional play in scoring danger is a dive.
       const greatCatch = !isK && !doublePlay && roll >= 0.9 && (match.bases[1] || match.bases[2] || match.inning >= 9);
       if (match.lastDefenseCutinInning !== match.inning) {
         match.lastCutin = evaluateMatchCutin({
           inning: match.inning, outs: match.outs, bases: match.bases, name: curPitcher.name,
-          play: isK ? 'strikeout' : greatCatch ? 'great_catch' : 'out',
+          play: isK ? 'strikeout' : doublePlay ? 'double_play' : greatCatch ? 'great_catch' : 'out',
           rivalDuel: match.outs === 2 && !!getRivalForSchool(match.rival.id),
           youthSpirit: tactic === 'youth_spirit', reducedMotion,
         });
         if (match.lastCutin) match.lastDefenseCutinInning = match.inning;
       }
       match.outs += 1;
-      if (isK) {
-        curPitcher.careerStrikeouts += 1;
-        seasonOf(curPitcher).strikeouts++;
-      } else if (doublePlay) {
+      recordAppearance(match, curPitcher, isK ? 'strikeout' : doublePlay ? 'doublePlay' : 'out',
+        0, landingZone);
+      if (greatCatch) match.lastVoiceCue = 'diving_catch';
+      if (doublePlay) {
         match.outs++;
         match.bases[0] = false;
+        match.boxScore.runnerIds[0] = null;
       }
       match.spiritGauge = Math.min(100, match.spiritGauge + 8);
       // Legendary penetration affects the duel, not the radar gun's physical cap.
       const velocityBoost = tactic === 'youth_spirit' ? 4 : tactic === 'pitch_challenge' ? 2 : 0;
-      const effectiveVel = Math.min(168, Math.round(pStats.velocity + velocityBoost));
+      const effectiveVel = Math.min(168, Math.round(gear.baseStats.velocity + velocityBoost));
       const isKeyFastballEvent =
         isK || tactic === 'pitch_challenge' || tactic === 'youth_spirit';
       const isSonic = effectiveVel >= 160;
       const canTriggerFastball =
+        !reducedMotion && !match.lastCutin && (!pitch || pitch.id === 'fastball') &&
         effectiveVel >= 150 &&
         isKeyFastballEvent &&
         (match.fastballCutinCount < 3 || (isSonic && !match.sonicAceTriggered));
@@ -801,16 +848,17 @@ export function stepMatchPlateAppearance(
         if (isSonic) match.sonicAceTriggered = true;
       }
 
+      const pitchLabel = pitch && pitch.id !== 'fastball' ? pitch.name : effectiveVel + 'km/h 直球';
       match.logs.push({
         inning: match.inning,
         isTop: true,
-        text: doublePlay ? '🧤 满星手套精准传球，完成双杀！' : greatCatch ? `${specialLabel} 外野手飞扑接杀，迅速回传内野！（${match.outs}出局）`
-          : `${specialLabel} 🔥 ${curPitcher.name} ${isK ? `飙出 ${effectiveVel}km/h 霸气三振` : `以 ${effectiveVel}km/h 刚速球压制对手出局`}！（${match.outs}出局）`,
+        text: doublePlay ? (maxGlove ? '🧤 满星手套精准传球，完成双杀！' : '🧤 精密布阵，完成双杀！') : greatCatch ? `${specialLabel} 外野手飞扑接杀，迅速回传内野！（${match.outs}出局）`
+          : `${specialLabel} 🔥 ${curPitcher.name} ${pitchLabel}${isK ? '霸气三振' : '压制对手出局'}！（${match.outs}出局）`,
         highlight: canTriggerFastball ? 'special' : 'out',
       });
       match.lastPlayAnim = {
         type: 'out',
-        label: doublePlay ? '双杀出局' : isK ? `三振出局! ${effectiveVel}km/h` : greatCatch ? '飞扑接杀' : '精彩守备出局',
+        label: doublePlay ? '双杀出局' : isK ? `三振出局! ${pitchLabel}` : greatCatch ? '飞扑接杀' : '精彩守备出局',
         timestamp: Date.now(),
         pitcherId: curPitcher.id,
         pitcherName: curPitcher.name,
@@ -821,6 +869,7 @@ export function stepMatchPlateAppearance(
     }
   }
 
+  match.zoneAwakened = duel.awakened;
   match.zone = finishDuel(match.zone, duel,
     match.isTop ? match.rivalHits === previousHits : match.playerHits > previousHits);
   if (duel.turns || duel.move || combo) {
@@ -848,6 +897,16 @@ export function stepMatchPlateAppearance(
 }
 
 function checkHalfInningEnd(match: MatchState, state: GameState): MatchState {
+  const box = match.boxScore;
+  box.inningRunsPlayer = [...match.playerInningScores];
+  box.inningRunsRival = [...match.rivalInningScores];
+  box.playerHits = match.playerHits;
+  box.rivalHits = match.rivalHits;
+  const summer = hasSummerGuard(state);
+  const guard = summer ? getCoachTalentBonuses(state).heirloomMultiplier : 1;
+  const trailing = match.playerScore < match.rivalScore;
+  if (summer && (trailing || match.outs >= 3)) match.spiritGauge = Math.max(Math.round(45 * guard), match.spiritGauge);
+
   // Walk-off win in bottom of 9th+!
   if (!match.isTop && match.inning >= 9 && match.playerScore > match.rivalScore) {
     match.finished = true;
@@ -864,6 +923,7 @@ function checkHalfInningEnd(match: MatchState, state: GameState): MatchState {
   if (match.outs >= 3) {
     match.outs = 0;
     match.bases = [false, false, false];
+    box.runnerIds.fill(null);
 
     if (match.isTop) {
       // If top of 9th+ finished and home team already leads -> game over!
@@ -924,17 +984,20 @@ function checkHalfInningEnd(match: MatchState, state: GameState): MatchState {
       if (match.playerInningScores.length < match.inning) {
         match.playerInningScores.push(0);
         match.rivalInningScores.push(0);
+        box.inningRunsPlayer.push(0);
+        box.inningRunsRival.push(0);
       }
+    }
+
+    // Recover once per change of sides, never on a repeated prompt or every batter.
+    if (summer && trailing && match.spiritGauge < 59) {
+      match.spiritGauge = Math.min(59, match.spiritGauge + Math.round(8 * guard));
     }
   }
   return match;
 }
 
-export function applyMatchRewards(
-  state: GameState,
-  match: MatchState,
-  playedPeriod?: 'early' | 'mid' | 'late'
-): {
+export interface MatchRewards {
   fundsGain: number;
   reputationGain: number;
   pointsGain: Partial<Record<TrainingPointType, number>>;
@@ -942,7 +1005,14 @@ export function applyMatchRewards(
   canRecruitFromTournament: boolean;
   forgeMaterialsGain: number;
   droppedConsumables: string[];
-} {
+}
+
+export function applyMatchRewards(
+  state: GameState,
+  match: MatchState,
+  playedPeriod?: 'early' | 'mid' | 'late'
+): MatchRewards {
+  if (match.boxScore.settlement) return match.boxScore.settlement;
   const bonuses = getManagerPassiveBonuses(state);
   const spSummary = computeMonthlySponsorSummary(state);
   const winMult = match.playerWon ? 1.0 : 0.45;
@@ -1020,10 +1090,18 @@ export function applyMatchRewards(
 
   // Player fatigue, morale, EXP (+35% on practice matches), chemistry & breakthroughs
   const practiceExpMult = match.tournament === 'practice' && match.playerWon ? 1.35 : 1.0;
-  const keepMorale = state.roster.some(p => p.equipmentIds.includes('heirloom_xiaoxia'));
+  const moraleFloor = hasSummerGuard(state) ? Math.round(70 * getCoachTalentBonuses(state).heirloomMultiplier) : 0;
   for (const p of state.roster) {
     if (match.participantIds?.includes(p.id) ?? (p.battingOrder !== null || p.isStartingPitcher)) {
       const season = seasonOf(p);
+      const bat = match.boxScore.batters[p.id];
+      const arm = match.boxScore.pitchers[p.id];
+      season.hr += bat?.hr ?? 0;
+      season.hits += bat?.hits ?? 0;
+      season.strikeouts += arm?.strikeouts ?? 0;
+      p.careerHR += bat?.hr ?? 0;
+      p.careerHits += bat?.hits ?? 0;
+      p.careerStrikeouts += arm?.strikeouts ?? 0;
       season.gamesPlayed++;
       if (match.playerWon) season.wins++;
       p.fatigue = Math.min(100, p.fatigue + Math.round(energyCost(state, p, match.playerWon ? 10 : 14)));
@@ -1033,7 +1111,7 @@ export function applyMatchRewards(
     } else {
       grantPlayerExp(p, Math.round((match.playerWon ? 25 : 15) * practiceExpMult));
     }
-    if (keepMorale) p.morale = Math.max(70, p.morale);
+    if (moraleFloor) p.morale = Math.max(moraleFloor, p.morale);
   }
   incrementMatchChemistry(state);
 
@@ -1070,7 +1148,7 @@ export function applyMatchRewards(
     state.trophies.push({
       year: state.year,
       tournament: labelMap[match.tournament],
-      title: `高${state.year}年 ${labelMap[match.tournament]} · 击败${match.rival.name}`,
+      title: `第${state.year}学年 ${labelMap[match.tournament]} · 击败${match.rival.name}`,
     });
   }
 
@@ -1086,7 +1164,7 @@ export function applyMatchRewards(
   );
   if (state.newsTicker.length > 12) state.newsTicker.length = 12;
 
-  return {
+  match.boxScore.settlement = {
     fundsGain,
     reputationGain,
     pointsGain,
@@ -1095,4 +1173,5 @@ export function applyMatchRewards(
     forgeMaterialsGain,
     droppedConsumables,
   };
+  return match.boxScore.settlement;
 }

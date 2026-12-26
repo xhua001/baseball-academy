@@ -1,5 +1,7 @@
+import { getCoachTalentBonuses, getTrainingFatigue } from './coachTalentEngine';
 import {
   GameState,
+  PitchDef,
   LineupPreset,
   Player,
   Position,
@@ -19,7 +21,7 @@ import {
 import { equipmentMultiplier, grantEquipment } from './equipmentEngine';
 export * from './equipmentEngine';
 import { EQUIPMENT_MAP, EQUIPMENTS, TRAITS } from '../data/traits';
-import { grantPlayerExp } from './progressionEngine';
+import { getStatCapsForPlayer, grantPlayerExp, growStat } from './progressionEngine';
 
 export const MAX_STAR = 5;
 
@@ -87,7 +89,8 @@ export function getTraitStarMultiplier(stars: number): number {
 
 export function learnOrUpgradeTraitStar(
   player: Player,
-  traitId: string
+  traitId: string,
+  state?: GameState
 ): { action: 'learned' | 'upgraded' | 'overflow'; stars: number; summary: string } {
   if (!player.traitStars) player.traitStars = {};
   const traitName = TRAITS.find((t) => t.id === traitId)?.name ?? traitId;
@@ -115,11 +118,11 @@ export function learnOrUpgradeTraitStar(
 
   // Already ★5 -> overflow into EXP + primary stat
   grantPlayerExp(player, 120);
-  const cap = (player.rarity === 'SSR' || player.isEasterEggSSR ? 110 : 99) + (player.statCapBonus ?? 0);
+  const { statCap: cap } = getStatCapsForPlayer(player, state);
   if (player.position === 'P') {
-    player.stats.control = Math.min(cap, player.stats.control + 3);
+    player.stats.control = growStat(player.stats.control, 3, cap);
   } else {
-    player.stats.power = Math.min(cap, player.stats.power + 3);
+    player.stats.power = growStat(player.stats.power, 3, cap);
   }
   return {
     action: 'overflow',
@@ -225,6 +228,16 @@ export function createStarterPitches(pos: Position): { pitchId: string; level: n
   return [{ pitchId: 'slider', level: 1 }];
 }
 
+export function getPitchCost(state: GameState, def: PitchDef, nextLevel: number) {
+  const multiplier = getCoachTalentBonuses(state).pitchCostMultiplier;
+  const points = Math.round(def.costPoints * (0.75 + nextLevel * 0.25));
+  const funds = Math.round(def.costFunds * (0.7 + nextLevel * 0.3));
+  return {
+    ptCost: Math.round(points * multiplier),
+    fundsCost: Math.round(funds * multiplier),
+  };
+}
+
 export function learnOrUpgradePitch(
   state: GameState,
   playerId: string,
@@ -244,8 +257,7 @@ export function learnOrUpgradePitch(
   }
 
   const nextLevel = existing ? existing.level + 1 : 1;
-  const ptCost = Math.round(def.costPoints * (0.75 + nextLevel * 0.25));
-  const fundsCost = Math.round(def.costFunds * (0.7 + nextLevel * 0.3));
+  const { ptCost, fundsCost } = getPitchCost(state, def, nextLevel);
   if (state.points.pitching < ptCost) {
     return { ok: false, error: `投球点数不足（需 ${ptCost}）` };
   }
@@ -619,14 +631,14 @@ export function claimBreakthroughReward(
     player.growthPoints = (player.growthPoints || 0) + 4;
     grantPlayerExp(player, 120);
   } else if (def.tier === 2) {
-    const cap = (player.rarity === 'SSR' || player.isEasterEggSSR ? 110 : 99) + (player.statCapBonus ?? 0);
-    player.stats.power = Math.min(cap, player.stats.power + 2);
-    player.stats.contact = Math.min(cap, player.stats.contact + 2);
-    player.stats.speed = Math.min(cap, player.stats.speed + 2);
-    player.stats.defense = Math.min(cap, player.stats.defense + 2);
-    player.stats.control = Math.min(cap, player.stats.control + 2);
-    player.stats.breaking = Math.min(cap, player.stats.breaking + 2);
-    learnOrUpgradeTraitStar(player, def.role === 'pitcher' ? 'iron_arm' : 'clutch_soul');
+    const { statCap: cap } = getStatCapsForPlayer(player, state);
+    player.stats.power = growStat(player.stats.power, 2, cap);
+    player.stats.contact = growStat(player.stats.contact, 2, cap);
+    player.stats.speed = growStat(player.stats.speed, 2, cap);
+    player.stats.defense = growStat(player.stats.defense, 2, cap);
+    player.stats.control = growStat(player.stats.control, 2, cap);
+    player.stats.breaking = growStat(player.stats.breaking, 2, cap);
+    learnOrUpgradeTraitStar(player, def.role === 'pitcher' ? 'iron_arm' : 'clutch_soul', state);
   } else {
     player.statCapBonus = (player.statCapBonus ?? 0) + 5;
     player.growthPoints = (player.growthPoints || 0) + 6;
@@ -646,7 +658,7 @@ export function getCampSeasonForMonth(month: number): 'winter' | 'summer' | null
   return null;
 }
 
-export function getCampKey(year: 1 | 2 | 3, season: 'winter' | 'summer'): string {
+export function getCampKey(year: number, season: 'winter' | 'summer'): string {
   return `Y${year}_${season}`;
 }
 
@@ -657,7 +669,7 @@ export function equipmentUpgradeCost(state: GameState, stars: number) {
 }
 
 export function createExtractionCampSession(
-  year: 1 | 2 | 3,
+  year: number,
   season: 'winter' | 'summer',
   state?: GameState
 ): ExtractionCampSession {
@@ -665,7 +677,7 @@ export function createExtractionCampSession(
   const width = 6;
   const height = 5;
   const cells: CampGridCell[] = [];
-  const tierScale = year;
+  const tierScale = Math.min(year, 3);
 
   const safeLoots: CampLootItem[] = [
     { id: 'l_pts_1', kind: 'points', label: `四维训练点 +${12 * tierScale}`, icon: '📘', rarity: 'common', amount: 12 * tierScale },
@@ -715,7 +727,7 @@ export function createExtractionCampSession(
             ? '雪山魔鬼教官'
             : '海岛王牌踢馆队'
           : '特训巡逻教练';
-        bossPower = 54 + year * 12 + (isCore ? 10 : 0);
+        bossPower = 54 + tierScale * 12 + (isCore ? 10 : 0);
         label = bossName;
         icon = isCore ? '👹' : '🥋';
         loot = isCore
@@ -756,8 +768,8 @@ export function createExtractionCampSession(
     season,
     title:
       season === 'winter'
-        ? `❄️ 高${year}寒冬雪山「搜打撤」合宿`
-        : `🏖️ 高${year}盛夏海岛「搜打撤」合宿`,
+        ? `❄️ 第${year}学年寒冬雪山「搜打撤」合宿`
+        : `🏖️ 第${year}学年盛夏海岛「搜打撤」合宿`,
     width,
     height,
     playerX: 0,
@@ -904,7 +916,7 @@ export function finishExtractionCamp(
     keptItems = [...safeItems, ...riskyItems.slice(0, keepRiskyCount)];
     lostCount = session.bag.length - keptItems.length;
     for (const p of state.roster) {
-      p.fatigue = Math.min(100, p.fatigue + 20);
+      p.fatigue = Math.min(100, p.fatigue + getTrainingFatigue(state, 20));
     }
   }
 
@@ -927,7 +939,7 @@ export function finishExtractionCamp(
     } else if (item.kind === 'equipment' && item.refId) {
       grantEquipment(state, item.refId);
     } else if (item.kind === 'trait' && item.refId && protag) {
-      learnOrUpgradeTraitStar(protag, item.refId);
+      learnOrUpgradeTraitStar(protag, item.refId, state);
     } else if (item.kind === 'exp' && item.amount) {
       for (const p of state.roster) {
         grantPlayerExp(p, Math.round(item.amount * getHeroineActivePerks(state, 'lu_zhaoning').multiplier));

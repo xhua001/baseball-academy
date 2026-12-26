@@ -1,3 +1,4 @@
+import { getCoachTalentBonuses } from '../engine/coachTalentEngine';
 import { audioEngine } from '../engine/audioEngine';
 import { useEffect, useState, type CSSProperties } from 'react';
 import type { DateLocationId, GameSettings, GameState, HeroineId } from '../engine/types';
@@ -46,6 +47,7 @@ export function DateHubModal({ state, settings, onSettings, onChange, onClose }:
   const perk = getHeroineActivePerks(state, id);
   const act = triggerHeroineChapter(state, id);
   const free = state.freeDateState.actionsLeftThisMonth;
+  const { monthlyFreeDates } = getCoachTalentBonuses(state);
   const spot = LOCATIONS[preferredScene[id]];
   const special = route.outfit === 'special';
   const ending = evaluateGraduationEndings(state).endings[id];
@@ -68,13 +70,14 @@ export function DateHubModal({ state, settings, onSettings, onChange, onClose }:
     const outcomes = (['listen', 'play'] as const).map(style => performDateAction(state, id, place.id, style));
     setScene({
       story: {
-        id, title: place.name, bg: place.bg, weather,
+        id, title: place.name, bg: place.bg, weather, voiceCue: 'date',
         lines: [
           { text: place.description, expression: 'normal', speaker: 'narrator' },
           { text: place.preferred.includes(id) ? '你怎么知道我最喜欢这里？' : '难得有一个空闲的周末，今天听你的！', expression: 'happy' },
         ],
         choices: outcomes.map((next, i) => ({
-          text: i ? play : listen, heartbeat: next.romance[id].heartbeat - route.heartbeat, bond: 1,
+          text: i ? play : listen, heartbeat: next.romance[id].heartbeat - route.heartbeat,
+          bond: next.romance[id].bondLevel - route.bondLevel,
           reply: { text: i ? bright : quiet, expression: i ? 'happy' : 'blush' },
         })),
       },
@@ -89,6 +92,8 @@ export function DateHubModal({ state, settings, onSettings, onChange, onClose }:
     setScene({
       story: {
         id, title: `第${number}幕 · ${chapter.title}`, bg: spot.bg,
+        voiceCue: number === 1 ? 'greet' : number === 3 ? 'act3'
+          : number === 5 && ending === 'true_love' ? 'confess' : 'encourage',
         weather: number === 3 ? 'rain' : number === 5 ? (id === 'shuyao' ? 'fireworks' : 'petals') : spots[spot.id][0],
         lines: [...chapter.lines, ...(epilogue ?? [])], choices: chapter.choices,
         cg, cgStart: number === 3 ? chapter.lines.length - 1 : chapter.lines.length,
@@ -108,7 +113,7 @@ export function DateHubModal({ state, settings, onSettings, onChange, onClose }:
     <div className="modal-panel" style={{ '--accent': profile.color } as CSSProperties}>
       <div className="modal-header">
         <h2>周末约会 & 羁绊</h2>
-        <span>{state.graduated ? '毕业典礼 · 第五幕只能选择一人' : `高${state.year} · ${state.month} 月　周末行动 ${free}/1　¥${state.funds}`}</span>
+        <span>{state.graduated ? '毕业典礼 · 第五幕只能选择一人' : `第${state.year}学年 · ${state.month} 月　周末行动 ${free}/${monthlyFreeDates}　¥${state.funds}`}</span>
         <button className="btn btn-sm btn-light" onClick={onClose}>返回</button>
       </div>
       <div className="modal-body">
@@ -123,7 +128,7 @@ export function DateHubModal({ state, settings, onSettings, onChange, onClose }:
               bg={spot.bg} weather={spots[spot.id][0]}/>
             <h3>{profile.name} <small>{profile.title}</small></h3>
             <p>{profile.bio}</p>
-            <div className="vn-meter">羁绊 Lv.{route.bondLevel} <progress value={route.heartbeat} max={100}/> ♥ {route.heartbeat}</div>
+            <div className="vn-meter">羁绊 Lv.{route.bondLevel} {route.bondLevel < 5 && !!route.bondProgress && `+${route.bondProgress}%`} <progress value={route.heartbeat} max={100}/> ♥ {route.heartbeat}</div>
             <p>{profile.perk} +{perk.percent}%　{perk.maxed ? '✦ ' : 'Lv.5 '}{extras[id]}</p>
             <p>{special ? profile.outfit + ' · 本命守护，开场士气 +15' : '第四幕解锁 ' + profile.outfit + ' 与本命守护'}</p>
           </article>
@@ -140,7 +145,7 @@ export function DateHubModal({ state, settings, onSettings, onChange, onClose }:
               <div className="tab-row">
                 <button className={`tab-btn ${!gifts ? 'active' : ''}`} onClick={() => setGifts(false)}>邀约 · {route.datesCount} 次</button>
                 <button className={`tab-btn ${gifts ? 'active' : ''}`} onClick={() => setGifts(true)}>送礼谈心</button>
-                <small>{free ? '本月二选一' : '下月恢复行动'}</small>
+                <small>{free ? '每次行动二选一' : '下月恢复行动'}</small>
               </div>
               <div className="vn-grid">
                 {gifts ? GIFTS.map(gift => <button key={gift.id} disabled={!free || state.funds < gift.cost}

@@ -93,7 +93,7 @@ describe('年度个人奖项', () => {
     expect(first.find(a => a.id === 'rookie_of_year')!.rivalId).toBeTruthy();
     state.year = 3;
     expect(evaluateAnnualAwards(state)[0].score).toBeGreaterThan(first[0].score);
-    expect(evaluateAnnualAwards(state).at(-1)?.vacant).toBe(true);
+    expect(evaluateAnnualAwards(state).at(-1)).toMatchObject({ leagueRookie: true, score: 276 });
     state.roster = [];
     const { funds, reputation } = state;
     claimAnnualAwards(state);

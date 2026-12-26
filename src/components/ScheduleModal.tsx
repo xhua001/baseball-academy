@@ -20,17 +20,18 @@ import {
 import { POINT_TYPE_META } from './PointsGuideModal';
 import { audioEngine } from '../engine/audioEngine';
 
-const ACADEMIC_MONTHS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3];
+const ACADEMIC_MONTHS = [9, 10, 11, 12, 1, 2, 3, 4, 5, 6, 7, 8];
 const PERIODS: MonthPeriod[] = ['early', 'mid', 'late'];
 
 function getOfficialBadges(month: number): string[] {
   const list: string[] = [];
   if (month === 4) list.push('🏃 校运会(上旬)');
   if (month === 5) list.push('🌸 全国春季锦标赛(5轮)');
-  if (month === 7) list.push('📝 期中考试');
-  if (month === 8) list.push('☀️ 全国夏季总决赛(5轮)');
-  if (month === 10) list.push('🎆 国庆赛会(中旬)');
-  if (month === 12) list.push('📝 期末考试');
+  if (month === 11) list.push('📝 期中考试');
+  if (month === 8) list.push('☀️ 全国夏季总决赛(5轮)', '🏅 年度大赏');
+  if (month === 10) list.push('🎆 国庆杯（整月）');
+  if (month === 1) list.push('🎍 新年全国杯（整月）');
+  if (month === 6) list.push('📝 期末考试', '⭐ 全明星周末');
   return list;
 }
 
@@ -62,10 +63,8 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
     []
   );
 
-  const [viewYear, setViewYear] = useState<1 | 2 | 3>(state.year);
-  const [selectedMonth, setSelectedMonth] = useState<number>(() =>
-    state.month === 5 || state.month === 8 ? 6 : state.month
-  );
+  const [viewYear, setViewYear] = useState<number>(state.year);
+  const [selectedMonth, setSelectedMonth] = useState<number>(state.month);
   const [period, setPeriod] = useState<MonthPeriod>(() =>
     state.month === 4 ? 'mid' : 'early'
   );
@@ -120,7 +119,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
       onUpdateState();
       const rival = practiceRivals.find((r) => r.id === rivalId);
       onNotify?.(
-        `📅 已预约高${viewYear}年 ${selectedMonth}月${PERIOD_META[period].label} 对战【${rival?.name ?? ''}】！`
+        `📅 已预约第${viewYear}学年 ${selectedMonth}月${PERIOD_META[period].label} 对战【${rival?.name ?? ''}】！`
       );
     } else if (res.error) {
       onNotify?.(res.error);
@@ -131,7 +130,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
     if (cancelScheduledMatch(state, viewYear, selectedMonth, period)) {
       audioEngine.playSfx('click');
       onUpdateState();
-      onNotify?.(`已取消高${viewYear}年 ${selectedMonth}月${PERIOD_META[period].label} 的预约。`);
+      onNotify?.(`已取消第${viewYear}学年 ${selectedMonth}月${PERIOD_META[period].label} 的预约。`);
     }
   };
 
@@ -141,14 +140,14 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
     <div className="schedule-board">
       <div className="schedule-year-bar">
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {([1, 2, 3] as const).map((y) => (
+          {(state.year > 3 ? [state.year, state.year + 1, state.year + 2] : [1, 2, 3]).map((y) => (
             <button
               key={y}
               type="button"
               className={`tab-btn ${viewYear === y ? 'active' : ''}`}
               onClick={() => setViewYear(y)}
             >
-              高{y}学年 {state.year === y ? '(当前)' : ''}
+              第{y}学年 {state.year === y ? '(当前)' : ''}
             </button>
           ))}
         </div>
@@ -225,7 +224,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
         <div className="schedule-editor-head">
           <span>
             <b>
-              高{viewYear}年 {selectedMonth}月
+              第{viewYear}学年 {selectedMonth}月
             </b>{' '}
             · 上/中/下旬独立约战设置
           </span>

@@ -1,3 +1,4 @@
+import { getCoachTalentBonuses } from './coachTalentEngine';
 import { ALL_STAR_MONTH, buildRankingSeeds, HOME_ID, MVP_SCORE, type SchoolRanking } from '../data/leagueRankings';
 import { RIVAL_CHARACTERS } from '../data/storyline';
 import { isNewspaperIssue, recordNewspaperIssue, type NewspaperIssue } from './newspaperEngine';
@@ -26,6 +27,7 @@ export interface V4GameplayState {
   derbies: DerbyResult[];
   scoutInterest: Record<string, number>;
   campYear: number;
+  campUses?: number;
   duoBonds: Partial<Record<RivalCharacterId, number>>;
   signatures: Record<string, SignatureMove>;
   issues: NewspaperIssue[];
@@ -70,6 +72,8 @@ export function hydrateV4GameplayState(state: GameState): GameState {
       [d.score, d.reputationGain, d.interestGain].every(Number.isFinite));
   }
   game.campYear = bounded(old?.campYear, Number.MAX_SAFE_INTEGER);
+  // v4 saves kept only the year, which already accounts for one camp.
+  if (game.campYear) game.campUses = old?.campUses === 2 ? 2 : 1;
   for (const { id } of RIVAL_CHARACTERS) {
     const bond = bounded(old?.duoBonds?.[id] ?? 0, 100);
     if (bond) game.duoBonds[id] = bond;
@@ -86,7 +90,7 @@ export function hydrateV4GameplayState(state: GameState): GameState {
 
 // Graduation consumes a month without advancing August. Endless play resumes from there.
 export function academicYear(state: GameState) {
-  return state.freePlayMode ? Math.max(state.year, 1 + Math.floor((state.totalMonthsElapsed - 1) / 12)) : state.year;
+  return state.freePlayMode && !state.dynasty?.enabled ? Math.max(state.year, 1 + Math.floor((state.totalMonthsElapsed - 1) / 12)) : state.year;
 }
 
 export function isAllStarWeekendReady(state: GameState) {
@@ -134,8 +138,12 @@ export const CAMP_DRILLS = {
   r04_mikage: { stat: 'contact', label: '读球接力', attribute: '打击', combo: '破阵连击' },
 } as const;
 
+export function jointCampsUsed(state: GameState) {
+  return state.v4Gameplay.campYear === academicYear(state) ? state.v4Gameplay.campUses ?? 1 : 0;
+}
+
 export function canRunRivalJointCamp(state: GameState) {
-  return !state.graduated && state.v4Gameplay.campYear !== academicYear(state);
+  return !state.graduated && jointCampsUsed(state) < getCoachTalentBonuses(state).jointCampMax;
 }
 
 export function performRivalJointCamp(state: GameState, rivalId: RivalCharacterId): GameState {
@@ -143,11 +151,12 @@ export function performRivalJointCamp(state: GameState, rivalId: RivalCharacterI
   if (!canRunRivalJointCamp(state) || !rival || !state.roster.length) return state;
   const game = state.v4Gameplay;
   const route = state.romance.lu_zhaoning;
-  const exp = Math.round(100 * getHeroineActivePerks(state, 'lu_zhaoning').multiplier);
+  const exp = Math.round(100 * getHeroineActivePerks(state, 'lu_zhaoning').multiplier) *
+    getCoachTalentBonuses(state).jointCampExpMultiplier;
   const { stat, combo } = CAMP_DRILLS[rivalId];
   const roster = state.roster.map(p => {
     const player = { ...p, stats: { ...p.stats } };
-    const cap = getStatCapsForPlayer(player).statCap;
+    const cap = getStatCapsForPlayer(player, state).statCap;
     if (player.stats[stat] < cap) player.stats[stat] = Math.min(cap, player.stats[stat] + 2);
     grantPlayerExp(player, exp);
     return player;
@@ -160,7 +169,7 @@ export function performRivalJointCamp(state: GameState, rivalId: RivalCharacterI
     } },
     newsTicker: [`与${rival.name}完成联合合宿，习得「${combo}」！全员经验 +${exp}`, ...state.newsTicker].slice(0, 12),
     v4Gameplay: {
-      ...game, campYear: academicYear(state),
+      ...game, campYear: academicYear(state), campUses: jointCampsUsed(state) + 1,
       duoBonds: { ...game.duoBonds, [rivalId]: Math.min(100, (game.duoBonds[rivalId] ?? 0) + 25) },
     },
   };

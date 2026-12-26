@@ -2,7 +2,7 @@
 @media (max-width: 1390px) {
   .hud-bottom { overflow-x: auto; scrollbar-width: thin; }
   .hud-bottom .btn { white-space: nowrap; padding-inline: 8px; }
-  .hud-bottom .ticker-box { display: none; }
+  .hud-bottom .thumb-group { gap: 5px; }
 }
 .vn-hub, .vn-gallery { z-index: 108; }
 .vn-hub .modal-header, .vn-gallery .modal-header {
@@ -84,8 +84,9 @@
 .vn-film header, .vn-restore {
   position: absolute; top: calc(10px + var(--safe-top)); right: calc(14px + var(--safe-right)); display: flex; gap: 5px;
 }
-.vn-film header { left: calc(14px + var(--safe-left)); align-items: center; }
-.vn-film header strong { margin-right: auto; text-shadow: 0 1px 5px #091026; font-size: clamp(12px,2.2vw,18px); }
+.vn-film header { left: calc(14px + var(--safe-left)); align-items: center; flex-wrap: wrap; }
+.vn-film header strong { flex: 1 1 140px; overflow-wrap: anywhere; text-shadow: 0 1px 5px #091026; font-size: clamp(12px,2.2vw,18px); }
+.vn-film header button { white-space: nowrap; }
 .vn-film button { color: white; border: 1px solid #ffffff65; border-radius: 10px; padding: 7px 12px; background: #17203edb; }
 .vn-film button[aria-pressed=true], .vn-film button:hover { background: #a12d58; }
 .vn-film button:disabled { opacity: .6; }
@@ -116,6 +117,7 @@
 .vn-zoom section > div { height: min(65dvh,52vw); }
 .vn-zoom h3 { margin: 8px 0; color: #ffda84; }
 .vn-viewer { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 10px; }
+.vn-viewer .vn-stage { place-self: center; width: min(100%, 97.78dvh); max-height: min(55dvh, 100%); }
 .vn-viewer > div:not(.vn-stage) { display: flex; flex-direction: column; justify-content: space-evenly; gap: 5px; }
 @media (max-height: 500px), (max-width: 800px) {
   .vn-hub nav button > div { display: none; }
@@ -124,6 +126,11 @@
   .vn-columns { gap: 8px; }
   .vn-grid button { padding: 6px; font-size: 12px; }
   .vn-film button { padding: 5px 8px; font-size: 12px; }
+  .vn-film header { top: calc(4px + var(--safe-top)); }
+  .vn-film header strong { font-size: 13px; }
+  .vn-film .vn-dialog, .vn-film .vn-log { max-height: calc(94dvh - var(--safe-top) - var(--safe-bottom) - 68px); }
+  .vn-film .vn-log { top: auto; }
+  .vn-viewer .tab-btn { padding: 4px 8px; font-size: 12px; }
   .vn-film .vn-line { padding: 8px 14px; }
   .vn-line span { font-size: 15px; min-height: 1.6em; }
   .vn-film .vn-option { font-size: 13px; }

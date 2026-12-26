@@ -1,5 +1,9 @@
-import { applyHonorWallBenefits, createHonorRunId } from './honorWallStore';
-import { claimAnnualAwards, resetSeasonStats, isGrandSlam } from './awardsEngine';
+import { applyHonorWallBenefits, createHonorRunId, getHonorWallBenefits } from './honorWallStore';
+import { getWeatherForMonth } from './graduationEngine';
+export { computeGraduationReport, finishGraduation, getWeatherForMonth } from './graduationEngine';
+import { getAlumniMonthlyBonus, MAX_ROSTER_SIZE, rollDynastyYear } from './dynastyEngine';
+import { getTrainingFatigue } from './coachTalentEngine';
+import { claimAnnualAwards, resetSeasonStats } from './awardsEngine';
 import { getEffectiveStats } from './protagonist';
 import {
   BracketMatchNode,
@@ -14,14 +18,12 @@ import {
   RivalSchoolDef,
   ScheduledMatch,
   TrainingPointType,
-  WeatherType,
 } from './types';
 import {
   assignDefaultLineup,
   createInitialRoster,
   createProtagonist,
   generateTeammate,
-  getTeamRating,
   ALL_POSITIONS,
   DEFAULT_SCHOOL_NAME,
   EASTER_EGG_BONUS_FUNDS,
@@ -36,7 +38,6 @@ import {
   addManagerAffection,
   checkManagerWishes,
   createInitialManagers,
-  getBestEndingManager,
   getManagerPassiveBonuses,
 } from './managerEngine';
 import { runAprilSportsMeet } from './sportsMeetEngine';
@@ -44,7 +45,7 @@ import {
   computeMonthlySponsorSummary,
   tickActivityCooldowns,
 } from './managementEngine';
-import { addConsumableToInventory, getStatCapsForPlayer, grantPlayerExp } from './progressionEngine';
+import { addConsumableToInventory, getStatCapsForPlayer, grantPlayerExp, growStat } from './progressionEngine';
 import { assignRosterArtwork } from './portraitAssignment';
 import { createInitialStoryState } from './storyEngine';
 import {
@@ -58,18 +59,10 @@ import { isLifelongRivalName, RIVAL_MAP, RIVAL_SCHOOLS } from '../data/rivals';
 import { RANDOM_EVENTS } from '../data/events';
 import { MANAGER_MAP } from '../data/managers';
 
-export const MAX_ROSTER_SIZE = 24;
+export { MAX_ROSTER_SIZE };
 
 import { initialFreeDateState, migrateRomanceFromManagers, refreshMonthlyFreeDateActions } from './romanceEngine';
 import { createInitialV4GameplayState, isAllStarWeekendReady, recordNewspaperIssue, updateNationalRankings } from './v4GameplayEngine';
-
-export function getWeatherForMonth(month: number): WeatherType {
-  if (month === 4) return 'sakura';
-  if (month === 6 || month === 9) return Math.random() < 0.55 ? 'rainy' : 'sunny';
-  if (month === 10 || month === 11) return 'autumn';
-  if (month === 12 || month === 1 || month === 2) return 'snowy';
-  return 'sunny';
-}
 
 export function createNewGameState(
   schoolName: string,
@@ -105,11 +98,15 @@ export function createNewGameState(
   const managers = createInitialManagers();
   const state: GameState = {
     version: 4,
+    dynasty: { enabled: false, dynastyYear: 0, alumniRoster: [], guestCoachIds: [],
+      mentorshipUsedYear: 0, draftCompletedYear: 0, pendingDraftProspects: [] },
+    proChallenge: { clearedStageIds: [], legendTitleUnlocked: false },
+    coachTalents: { unlockedIds: [], respecUsedYear: 0 },
     v4Gameplay: createInitialV4GameplayState(resolvedSchoolName),
     schoolName: resolvedSchoolName,
     year: 1,
     month: 9, // Academic year starts in September (高一 9月入学)
-    totalMonthsElapsed: 0, // 0..35 (36 months = 3 high school years: 9月..次年8月)
+    totalMonthsElapsed: 0, // August of Year 3 settles at month 36.
     dayProgress: 0,
     weather: 'autumn',
     gameSpeed: 1,
@@ -178,7 +175,7 @@ export function createNewGameState(
 
 export function getTournamentForMonth(
   month: number,
-  year: 1 | 2 | 3
+  year: number
 ): {
   type: MajorTournamentType;
   title: string;
@@ -188,22 +185,22 @@ export function getTournamentForMonth(
   if (month === 10) {
     const pool = RIVAL_SCHOOLS.filter((r) => r.tier === 'national_day');
     const rival = pool[Math.min(pool.length - 1, yearIdx)] || pool[0];
-    return { type: 'national_day', title: `高${year}年 10月全国国庆杯`, rival };
+    return { type: 'national_day', title: `第${year}学年 10月全国国庆杯`, rival };
   }
   if (month === 1) {
     const pool = RIVAL_SCHOOLS.filter((r) => r.tier === 'new_year');
     const rival = pool[Math.min(pool.length - 1, yearIdx)] || pool[0];
-    return { type: 'new_year', title: `高${year}年 1月新年全国杯`, rival };
+    return { type: 'new_year', title: `第${year}学年 1月新年全国杯`, rival };
   }
   if (month === 5) {
     const pool = RIVAL_SCHOOLS.filter((r) => r.tier === 'spring');
     const rival = pool[Math.min(pool.length - 1, yearIdx)] || pool[0];
-    return { type: 'spring', title: `高${year}年 全国春季高中棒球锦标赛`, rival };
+    return { type: 'spring', title: `第${year}学年 全国春季高中棒球锦标赛`, rival };
   }
   if (month === 8) {
     const pool = RIVAL_SCHOOLS.filter((r) => r.tier === 'summer');
     const rival = pool[Math.min(pool.length - 1, yearIdx)] || pool[0];
-    return { type: 'summer', title: `高${year}年 全国夏季高中棒球总决赛`, rival };
+    return { type: 'summer', title: `第${year}学年 全国夏季高中棒球总决赛`, rival };
   }
   return null;
 }
@@ -213,9 +210,10 @@ export function advanceOneMonth(state: GameState): {
   reachedGraduation: boolean;
 } {
   const events: PendingEventModal[] = [];
-  if (state.expedition) return { events, reachedGraduation: false };
+  if (state.expedition || state.graduated || state.dynasty.pendingDraftProspects.length) return { events, reachedGraduation: false };
   claimAnnualAwards(state);
   applyHonorWallBenefits(state);
+  const coaches = getAlumniMonthlyBonus(state);
   const bonuses = getManagerPassiveBonuses(state);
 
   // 1. Campus monthly economy, sponsors & training point production
@@ -230,7 +228,7 @@ export function advanceOneMonth(state: GameState): {
   for (const pt of ['batting', 'pitching', 'stamina', 'tactics'] as TrainingPointType[]) {
     let mult = bonuses.trainingPointsMult;
     if (pt === 'tactics') mult *= bonuses.tacticsPointsMult;
-    state.points[pt] += Math.round(summary.points[pt] * mult) + sponsorSummary.points[pt];
+    state.points[pt] += Math.round(summary.points[pt] * mult) + sponsorSummary.points[pt] + coaches.points[pt];
   }
 
   // 2. Player monthly growth according to trainingPreset & fatigue recovery
@@ -241,7 +239,7 @@ export function advanceOneMonth(state: GameState): {
   for (const p of state.roster) {
     if (p.suspendedMonths > 0) p.suspendedMonths -= 1;
 
-    const { statCap: cap, velCap } = getStatCapsForPlayer(p);
+    const { statCap: cap, velCap } = getStatCapsForPlayer(p, state);
     const preset = state.trainingPreset;
 
     const studyBase = (1.5 + studyFacilities * 1.4 + sponsorSummary.studyBonus) * bonuses.studyGrowthMult;
@@ -250,22 +248,22 @@ export function advanceOneMonth(state: GameState): {
     p.stats.study = Math.min(100, p.stats.study + studyGain);
 
     if (preset === 'slugger') {
-      p.stats.power = Math.min(cap, p.stats.power + 2);
-      p.stats.contact = Math.min(cap, p.stats.contact + 2);
+      p.stats.power = growStat(p.stats.power, 2, cap);
+      p.stats.contact = growStat(p.stats.contact, 2, cap);
     } else if (preset === 'pitching') {
       if (p.position === 'P' || p.isTwoWay) {
-        p.stats.velocity = Math.min(velCap, p.stats.velocity + 1);
+        p.stats.velocity = growStat(p.stats.velocity, 1, velCap);
       }
-      p.stats.control = Math.min(cap, p.stats.control + 2);
-      p.stats.breaking = Math.min(cap, p.stats.breaking + 2);
+      p.stats.control = growStat(p.stats.control, 2, cap);
+      p.stats.breaking = growStat(p.stats.breaking, 2, cap);
     } else if (preset === 'defense') {
-      p.stats.defense = Math.min(cap, p.stats.defense + 2);
-      p.stats.arm = Math.min(cap, p.stats.arm + 2);
-      p.stats.speed = Math.min(cap, p.stats.speed + 1);
+      p.stats.defense = growStat(p.stats.defense, 2, cap);
+      p.stats.arm = growStat(p.stats.arm, 2, cap);
+      p.stats.speed = growStat(p.stats.speed, 1, cap);
     } else if (preset === 'balanced') {
-      p.stats.contact = Math.min(cap, p.stats.contact + 1);
-      p.stats.stamina = Math.min(cap, p.stats.stamina + 1);
-      p.stats.defense = Math.min(cap, p.stats.defense + 1);
+      p.stats.contact = growStat(p.stats.contact, 1, cap);
+      p.stats.stamina = growStat(p.stats.stamina, 1, cap);
+      p.stats.defense = growStat(p.stats.defense, 1, cap);
     }
 
     const recovery = Math.round(
@@ -273,7 +271,7 @@ export function advanceOneMonth(state: GameState): {
         bonuses.fatigueRecoveryMult
     );
     p.fatigue = Math.max(0, p.fatigue - recovery);
-    grantPlayerExp(p, 25);
+    grantPlayerExp(p, 25 + coaches.exp);
   }
 
   // Reset monthly flags
@@ -305,12 +303,12 @@ export function advanceOneMonth(state: GameState): {
   // Advance month (9..12 -> 1..8 -> next year September)
   if (state.month === 12) {
     state.month = 1;
+  } else if (state.month === 8 && state.dynasty.enabled) {
+    rollDynastyYear(state);
   } else if (state.month === 8) {
     state.month = 9;
     resetSeasonStats(state);
-    if (state.year < 3) {
-      state.year = (state.year + 1) as 1 | 2 | 3;
-    }
+    if (state.year < 3) state.year++;
     // Promote grades & recruit fresh 1st-year rookies in September
     for (const p of state.roster) {
       if (p.grade < 3) {
@@ -353,7 +351,7 @@ export function advanceOneMonth(state: GameState): {
     events.push({
       id: `sports_meet_${state.year}_${state.totalMonthsElapsed}`,
       type: 'sports_meet',
-      title: `🏃 高${state.year}年 4月春季校运会！`,
+      title: `🏃 第${state.year}学年 4月春季校运会！`,
       subtitle: `综合排名：第 ${smResult.totalRank} 名 · MVP：${smResult.mvpName}`,
       body: [
         smResult.summary,
@@ -370,7 +368,7 @@ export function advanceOneMonth(state: GameState): {
   if (state.month === 11 || state.month === 6) {
     const failedPlayers: Player[] = [];
     for (const p of state.roster) {
-      if (getEffectiveStats(p, state.equipmentStars).study < 45 && !p.traits.includes('honor_student')) {
+      if (getEffectiveStats(p, state.equipmentStars, state).study < 45 && !p.traits.includes('honor_student')) {
         p.suspendedMonths = 1;
         failedPlayers.push(p);
       }
@@ -380,7 +378,7 @@ export function advanceOneMonth(state: GameState): {
       events.push({
         id: `exam_pass_${state.totalMonthsElapsed}`,
         type: 'exam',
-        title: `📚 高${state.year}年 ${state.month}月${state.month === 11 ? '期中' : '期末'}考试 · 全员及格！`,
+        title: `📚 第${state.year}学年 ${state.month}月${state.month === 11 ? '期中' : '期末'}考试 · 全员及格！`,
         subtitle: '文武双全名校风范！',
         body: [
           '棒球队全员顺利通过考试，无一人挂科！',
@@ -394,10 +392,10 @@ export function advanceOneMonth(state: GameState): {
       events.push({
         id: `exam_fail_${state.totalMonthsElapsed}`,
         type: 'exam',
-        title: `📝 高${state.year}年 ${state.month}月${state.month === 11 ? '期中' : '期末'}考试放榜`,
+        title: `📝 第${state.year}学年 ${state.month}月${state.month === 11 ? '期中' : '期末'}考试放榜`,
         subtitle: `${failedPlayers.length} 名球员挂科需补习禁赛 1 个月`,
         body: [
-          `挂科名单：${failedPlayers.map((p) => `${p.name}(学力${getEffectiveStats(p, state.equipmentStars).study})`).join('、')}`,
+          `挂科名单：${failedPlayers.map((p) => `${p.name}(学力${getEffectiveStats(p, state.equipmentStars, state).study})`).join('、')}`,
           '提示：多建造【明窗教室/图书馆】，或提升苏知秋好感度，考前可切换【考前冲刺】方针！',
         ],
         portraitUrl: MANAGER_MAP['zhiqiu']?.portraitUrl,
@@ -488,58 +486,6 @@ export function applyRandomEventChoice(
   return {};
 }
 
-export function computeGraduationReport(state: GameState): {
-  totalScore: number;
-  finalRank: 'S' | 'A' | 'B' | 'C';
-  teamRating: number;
-  avgStudy: number;
-  protagonistDestination: string;
-  endingManagerId: string | null;
-} {
-  const teamRating = getTeamRating(state.roster);
-  const avgStudy = Math.round(
-    state.roster.reduce((s, p) => s + p.stats.study, 0) / Math.max(1, state.roster.length)
-  );
-  const bestMgr = getBestEndingManager(state);
-  const totalScore =
-    state.reputation * 10 +
-    state.championshipsCount * 450 +
-    teamRating * 15 +
-    state.discoveredComboIds.length * 40 +
-    (bestMgr ? bestMgr.affection * 8 : 0);
-
-  const finalRank: 'S' | 'A' | 'B' | 'C' =
-    totalScore >= 3200
-      ? 'S'
-      : totalScore >= 2100
-        ? 'A'
-        : totalScore >= 1200
-          ? 'B'
-          : 'C';
-
-  const protag = state.roster.find((p) => p.isProtagonist);
-  const protagonistDestination = protag && isGrandSlam(protag)
-    ? '传奇满贯状元！以第一顺位加盟职棒豪门！'
-    : protag?.isEasterEggSSR
-    ? '以状元双刀流传奇身份震撼登陆顶级职业大联盟！'
-    : finalRank === 'S'
-      ? '以第一轮第一顺位状元签加盟中央职棒豪门！'
-      : finalRank === 'A'
-        ? '获职棒选秀高顺位指名，正式踏上职业舞台！'
-        : finalRank === 'B'
-          ? '以体育特长生身份保送全国顶尖名校棒球队！'
-          : '带着三年珍贵回忆升入理想大学，继续热爱棒球！';
-
-  return {
-    totalScore,
-    finalRank,
-    teamRating,
-    avgStudy,
-    protagonistDestination,
-    endingManagerId: bestMgr ? bestMgr.id : null,
-  };
-}
-
 export function trainPlayerWithPoints(
   state: GameState,
   playerId: string,
@@ -556,8 +502,8 @@ export function trainPlayerWithPoints(
   }
 
   state.points[ptType] -= cost;
-  p.fatigue = Math.min(100, p.fatigue + 12);
-  const { statCap: cap, velCap } = getStatCapsForPlayer(p);
+  p.fatigue = Math.min(100, p.fatigue + getTrainingFatigue(state, 12));
+  const { statCap: cap, velCap } = getStatCapsForPlayer(p, state);
 
   const expRes = grantPlayerExp(p, 35);
   const lvNote =
@@ -566,21 +512,21 @@ export function trainPlayerWithPoints(
       : ' · EXP +35';
 
   if (ptType === 'batting') {
-    p.stats.power = Math.min(cap, p.stats.power + 4);
-    p.stats.contact = Math.min(cap, p.stats.contact + 4);
+    p.stats.power = growStat(p.stats.power, 4, cap);
+    p.stats.contact = growStat(p.stats.contact, 4, cap);
     return { ok: true, gainedText: `力量 +4，巧打 +4${lvNote}` };
   } else if (ptType === 'pitching') {
-    p.stats.velocity = Math.min(velCap, p.stats.velocity + 2);
-    p.stats.control = Math.min(cap, p.stats.control + 4);
-    p.stats.breaking = Math.min(cap, p.stats.breaking + 4);
+    p.stats.velocity = growStat(p.stats.velocity, 2, velCap);
+    p.stats.control = growStat(p.stats.control, 4, cap);
+    p.stats.breaking = growStat(p.stats.breaking, 4, cap);
     return { ok: true, gainedText: `球速 +2km/h，控球 +4，变化球 +4${lvNote}` };
   } else if (ptType === 'stamina') {
-    p.stats.stamina = Math.min(cap, p.stats.stamina + 5);
-    p.stats.speed = Math.min(cap, p.stats.speed + 4);
+    p.stats.stamina = growStat(p.stats.stamina, 5, cap);
+    p.stats.speed = growStat(p.stats.speed, 4, cap);
     return { ok: true, gainedText: `体力 +5，跑垒 +4${lvNote}` };
   } else {
-    p.stats.defense = Math.min(cap, p.stats.defense + 4);
-    p.stats.arm = Math.min(cap, p.stats.arm + 3);
+    p.stats.defense = growStat(p.stats.defense, 4, cap);
+    p.stats.arm = growStat(p.stats.arm, 3, cap);
     p.stats.study = Math.min(100, p.stats.study + 5);
     return { ok: true, gainedText: `守备 +4，肩力 +3，学力 +5${lvNote}` };
   }
@@ -613,7 +559,7 @@ export const PERIOD_META: Record<
   late: { label: '下旬', dayLabel: '28日', triggerProgress: 82 },
 };
 
-export function academicMonthIndex(year: 1 | 2 | 3, month: number): number {
+export function academicMonthIndex(year: number, month: number): number {
   const offset = month >= 9 ? month - 9 : month + 3;
   return (year - 1) * 12 + offset;
 }
@@ -624,20 +570,21 @@ export function estimateMonthlyPoints(
   const bonuses = getManagerPassiveBonuses(state);
   const summary = computeMonthlyCampusSummary(state);
   const sp = computeMonthlySponsorSummary(state);
+  const { points } = getAlumniMonthlyBonus(state);
   return {
-    batting: Math.round(summary.points.batting * bonuses.trainingPointsMult) + sp.points.batting,
-    pitching: Math.round(summary.points.pitching * bonuses.trainingPointsMult) + sp.points.pitching,
-    stamina: Math.round(summary.points.stamina * bonuses.trainingPointsMult) + sp.points.stamina,
+    batting: Math.round(summary.points.batting * bonuses.trainingPointsMult) + sp.points.batting + points.batting,
+    pitching: Math.round(summary.points.pitching * bonuses.trainingPointsMult) + sp.points.pitching + points.pitching,
+    stamina: Math.round(summary.points.stamina * bonuses.trainingPointsMult) + sp.points.stamina + points.stamina,
     tactics:
       Math.round(
         summary.points.tactics * bonuses.trainingPointsMult * bonuses.tacticsPointsMult
-      ) + sp.points.tactics,
+      ) + sp.points.tactics + points.tactics + getHonorWallBenefits(state).tactics,
   };
 }
 
 export function getScheduledMatchesForMonth(
   state: GameState,
-  year: 1 | 2 | 3,
+  year: number,
   month: number
 ): ScheduledMatch[] {
   return (state.scheduledMatches || []).filter(
@@ -647,7 +594,7 @@ export function getScheduledMatchesForMonth(
 
 export function getScheduledMatchForSlot(
   state: GameState,
-  year: 1 | 2 | 3,
+  year: number,
   month: number,
   period: MonthPeriod
 ): ScheduledMatch | undefined {
@@ -658,7 +605,7 @@ export function getScheduledMatchForSlot(
 
 export function getScheduledMatchForMonth(
   state: GameState,
-  year: 1 | 2 | 3,
+  year: number,
   month: number
 ): ScheduledMatch | undefined {
   const list = getScheduledMatchesForMonth(state, year, month);
@@ -681,7 +628,7 @@ export function isSlotBlockedByOfficialEvent(
 
 export function schedulePracticeMatch(
   state: GameState,
-  year: 1 | 2 | 3,
+  year: number,
   month: number,
   period: MonthPeriod,
   rivalId: string
@@ -726,7 +673,7 @@ export function schedulePracticeMatch(
   if (duplicateOtherSlot) {
     return {
       ok: false,
-      error: `【${rival.name}】已预约在高${duplicateOtherSlot.year}年 ${duplicateOtherSlot.month}月${PERIOD_META[duplicateOtherSlot.period].label}，无需重复预约！`,
+      error: `【${rival.name}】已预约在第${duplicateOtherSlot.year}学年 ${duplicateOtherSlot.month}月${PERIOD_META[duplicateOtherSlot.period].label}，无需重复预约！`,
     };
   }
 
@@ -755,7 +702,7 @@ export function schedulePracticeMatch(
 
 export function cancelScheduledMatch(
   state: GameState,
-  year: 1 | 2 | 3,
+  year: number,
   month: number,
   period?: MonthPeriod
 ): boolean {
@@ -775,7 +722,7 @@ export function cancelScheduledMatch(
 
 export function markScheduledMatchStatus(
   state: GameState,
-  year: 1 | 2 | 3,
+  year: number,
   month: number,
   status: ScheduledMatch['status'],
   period?: MonthPeriod
@@ -906,7 +853,7 @@ export function createKoshienBracket(
     year: state.year,
     month: TOURNAMENT_MONTH_MAP[tournament],
     tournament,
-    title: `高${state.year}年 ${TOURNAMENT_TITLE_MAP[tournament]}`,
+    title: `第${state.year}学年 ${TOURNAMENT_TITLE_MAP[tournament]}`,
     bracketSize: 32,
     currentRound: 1,
     status: 'in_progress',
@@ -1090,6 +1037,9 @@ export function recruitPlayerFromRival(
     battingOrder: inheritedOrder,
     isStartingPitcher: false,
   };
+  if (state.proChallenge.clearedStageIds.includes('pro_mlb')) {
+    recruited.statCapBonus = (recruited.statCapBonus ?? 0) + 3;
+  }
   state.roster.push(recruited);
   assignRosterArtwork(state.roster);
   state.newsTicker.unshift(

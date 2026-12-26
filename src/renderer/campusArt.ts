@@ -1,6 +1,7 @@
 import type { WeatherType } from '../engine/types';
 import type { CampusFestival, CampusTimeOfDay, StadiumVisualTier } from '../engine/animationV4';
 import anchors from './facilityAnchors.json';
+import { FACILITY_MAP } from '../data/facilities';
 
 type Point = readonly [number, number];
 type Context = CanvasRenderingContext2D;
@@ -29,7 +30,24 @@ if (typeof Image !== 'undefined') {
 /** The anchor is the northern corner of each facility's exact in-game footprint. */
 export function drawFacilityArt(ctx: Context, id: string, sx: number, sy: number, zoom: number) {
   const sprite = sprites.get(id);
-  if (!sprite?.image.complete || !sprite.image.naturalWidth) return sy;
+  if (!sprite?.image.complete || !sprite.image.naturalWidth) {
+    const def = FACILITY_MAP[id];
+    if (!def) return sy;
+    // Match the canvas' 64 × 32 isometric grid, including multi-tile buildings.
+    const { width: w, height: h, color, accentColor } = def;
+    const point = (x: number, y: number, lift = 0): Point =>
+      [sx + (x - y) * 32 * zoom, sy + ((x + y) * 16 - lift) * zoom];
+    const north = point(0, 0, 12), east = point(w, 0, 12);
+    const south = point(w, h, 12), west = point(0, h, 12);
+    ctx.save();
+    polygon(ctx, [west, south, point(w, h), point(0, h)], color);
+    const right = [south, east, point(w, 0), point(w, h)];
+    polygon(ctx, right, color);
+    polygon(ctx, right, 'rgba(0,0,0,.22)');
+    polygon(ctx, [north, east, south, west], accentColor);
+    ctx.restore();
+    return north[1];
+  }
   const left = Math.round(sx - sprite.anchor[0] * zoom);
   const top = Math.round(sy - sprite.anchor[1] * zoom);
   ctx.drawImage(sprite.image, left, top, Math.round(sprite.image.width * zoom),

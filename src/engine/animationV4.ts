@@ -64,6 +64,12 @@ export function evaluateMatchCutin(c: CutinContext): MatchCutinEvent | null {
   return null;
 }
 
+// Keep one presentation per HR. Routine solo shots retain the ball-flight cut-in.
+export function shouldShowHomeRunPortrait(anim: MatchState['lastPlayAnim'], starBatter: boolean) {
+  return anim.type === 'hr' && !!anim.isPlayerHit &&
+    (starBatter || !!anim.isGrandSlam || (anim.runsScored ?? 1) > 1);
+}
+
 export type CampusTimeOfDay = 'morning' | 'afternoon' | 'sunset' | 'night';
 export type StadiumVisualTier = 1 | 2 | 3;
 export type CampusFestival = 'national_day' | 'winter_snow' | 'spring_wutong' | 'summer_fireworks' | 'none';

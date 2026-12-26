@@ -1,3 +1,4 @@
+import { getCoachTalentBonuses } from './coachTalentEngine';
 import { GameState, Player, RivalSchoolDef } from './types';
 import { SPONSORS } from '../data/sponsors';
 import { RIVAL_CHARACTERS, RIVAL_CHARACTER_MAP } from '../data/storyline';
@@ -42,7 +43,8 @@ export function createNegotiationSession(state: GameState, sponsorId: string): N
     sponsorId,
     sponsorName: def?.name ?? '赞助企业',
     baseMonthlyFunds: def?.baseMonthlyFunds ?? 400,
-    satisfaction: Math.round(25 * getHeroineActivePerks(state, 'shuyao').multiplier) + Math.min(15, Math.floor(state.reputation / 20)),
+    satisfaction: getCoachTalentBonuses(state).sponsorSatisfactionBonus +
+      Math.round(25 * getHeroineActivePerks(state, 'shuyao').multiplier) + Math.min(15, Math.floor(state.reputation / 20)),
     patience: 4,
     bonusMultiplier: 1.0,
     managerSmileUsed: false,
@@ -76,7 +78,8 @@ export function playNegotiationCard(
     const alreadyClaimedBonus = state.negotiationBonusClaimedIds.includes(next.sponsorId);
     const bonus = alreadyClaimedBonus
       ? 0
-      : Math.round(next.baseMonthlyFunds * gradeFactor * next.bonusMultiplier * sponsorshipMultiplier(state));
+      : Math.round(next.baseMonthlyFunds * gradeFactor * next.bonusMultiplier *
+          sponsorshipMultiplier(state) * getCoachTalentBonuses(state).signingBonusMultiplier);
     const res = signSponsor(state, next.sponsorId);
     if (res.ok) {
       if (bonus > 0) {
@@ -542,11 +545,12 @@ export interface ProDraftEntry {
 
 export function generateProDraftReport(
   roster: Player[],
-  equipmentStars?: Record<string, number>
+  equipmentStars?: Record<string, number>,
+  state?: GameState
 ): ProDraftEntry[] {
   const ranked = [...roster]
     .map((p) => {
-      const s = getEffectiveStats(p, equipmentStars);
+      const s = getEffectiveStats(p, equipmentStars, state);
       // Balanced 5-tool scale for both pitchers and fielders (comparable ~300..460 range)
       const score =
         p.position === 'P'

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { MatchCutinEvent } from '../engine/animationV4';
+import { audioEngine } from '../engine/audioEngine';
 import type { Player } from '../engine/types';
 import { PlayerAvatar } from '../renderer/animeArt';
 import { Portrait } from './GalgameStage';
@@ -74,6 +75,9 @@ export function MatchCutinOverlay({ event, pitcher, onDone }: Props) {
   const { kind, title, subtitle, accentColor, heroineId } = event;
   const homeRun = kind === 'homerun_arc';
   const duration = homeRun || heroineId ? 1950 : 1550;
+  useEffect(() => {
+    if (kind === 'heroine_cheer' && heroineId) void audioEngine.playVoice(`${heroineId}_cheer`);
+  }, [kind, heroineId]);
   useEffect(() => {
     const timer = window.setTimeout(onDone, duration);
     const skip = (e: KeyboardEvent) => { if (e.key === 'Escape') onDone(); };

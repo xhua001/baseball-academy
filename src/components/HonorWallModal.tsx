@@ -1,3 +1,4 @@
+import { PRO_WORLD_TEAMS } from '../data/proWorldTeams';
 import { useState } from 'react';
 import { CUPS, getHonorWall, totalHonors, type CupId } from '../engine/honorWallStore';
 import { AWARDS, isGrandSlam, isHomeAward } from '../engine/awardsEngine';
@@ -25,6 +26,17 @@ export function HonorWallModal({ state, inherited, onClose }: Props) {
       </nav>
       <div className="modal-body" key={tab}>
         {tab === 0 && <>
+          <h3>💎 职业殿堂制霸{wall.legendTitleUnlocked && ' · 世界棒球传奇名校'}</h3>
+          <div className="honors-shelf dynasty-diamonds">
+            {PRO_WORLD_TEAMS.map((team, i) => {
+              const lit = wall.proChallengeCleared.includes(team.id);
+              return <article key={team.id} className={lit ? 'lit' : ''}>
+                <div aria-hidden="true">{i === 3 ? '👑' : '💎'}</div>
+                <strong>{team.name}</strong><small>{lit ? '已制霸' : '待挑战'}</small>
+              </article>;
+            })}
+          </div>
+          <h3>校史冠军</h3>
           <div className="honors-shelf">
             {(Object.keys(CUPS) as CupId[]).map(id => {
               const wins = wall.cups.filter(c => c.id === id);
@@ -42,7 +54,7 @@ export function HonorWallModal({ state, inherited, onClose }: Props) {
           const records = wall.awards.filter(a => a.run === run);
           return <section key={run}>
             <h3>{records[0].school} · 第 {runs.length - idx} 段校史</h3>
-            {[1, 2, 3].map(year => {
+            {[...new Set(records.map(a => a.year))].sort((a, b) => a - b).map(year => {
               const yearAwards = records.filter(a => a.year === year);
               return yearAwards.length ? <div key={year} className="honors-year">
                 <h4>第 {year} 届</h4>
@@ -52,7 +64,7 @@ export function HonorWallModal({ state, inherited, onClose }: Props) {
                     <b>{AWARDS[a.id].label}</b>
                     <span>{a.name}{slam && <strong> · 传奇满贯状元</strong>}
                       {a.rivalId && <small className="honors-rival">⚔️ 一生之敌 · 不可挖角</small>}</span>
-                    <span>{a.score} 分</span>
+                    <span>{!a.vacant && `${a.score} 分`}</span>
                     <span>{a.data}</span>
                   </div>;
                 })}

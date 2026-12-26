@@ -251,7 +251,7 @@ export const EQUIPMENTS: EquipmentDef[] = [
   {
     id: 'heirloom_xiaoxia', name: '小夏的蜂蜜柠檬护腕', slot: 'charm', rarity: 'SSR', cost: 0,
     legendarySkill: '盛夏永动',
-    statBonus: { stamina: 18, speed: 10, power: 8 }, description: '林小夏 Lv.5 继承（限1） · 比赛体力消耗 -30%，全队士气下限锁定 ≥ 70，逆风永不崩盘',
+    statBonus: { stamina: 18, speed: 10, power: 8 }, description: '林小夏 Lv.5 继承（限1） · 比赛体力消耗 -30%，开场士气 +15，换边保底 45，落后再回 8（至 59），赛后全队士气 ≥ 70',
   },
   {
     id: 'heirloom_zhiqiu', name: '知秋的冠军战术手账', slot: 'charm', rarity: 'SSR', cost: 0,
@@ -266,12 +266,12 @@ export const EQUIPMENTS: EquipmentDef[] = [
   {
     id: 'heirloom_zhixia', name: '知夏的复古胶卷挂饰', slot: 'charm', rarity: 'SSR', cost: 0,
     legendarySkill: '高光定格',
-    statBonus: { contact: 16, speed: 14, study: 16 }, description: '温知夏 Lv.5 继承（限1） · 第 7–9 局或满垒/平分全属性 +16%，极易触发 Zone 爆气',
+    statBonus: { contact: 16, speed: 14, study: 16 }, description: '温知夏 Lv.5 继承（限1） · 第 7 局起或满垒/平分时全属性 +16%（球速按超出 108 的部分计算），触发 Zone 所需连续成功次数减 1',
   },
   {
     id: 'heirloom_zhaoning', name: '昭宁的绯红名门丝带', slot: 'charm', rarity: 'SSR', cost: 0,
     legendarySkill: '名门威压',
-    statBonus: { velocity: 6, power: 14, control: 14 }, description: '陆昭宁 Lv.5 继承（限1） · 对阵大赛强校（战力 ≥ 80）或宿敌，免疫对方威压（抵消 6 点战力），球速与力量 +18%',
+    statBonus: { velocity: 6, power: 14, control: 14 }, description: '陆昭宁 Lv.5 继承（限1） · 对阵大赛强校（战力 ≥ 80）或宿敌，抵消 6 点战力，球速超出 108 的部分与力量 +18%',
   },
 ];
 

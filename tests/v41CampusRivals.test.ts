@@ -28,7 +28,7 @@ describe('4.1 校园商店', () => {
         .map(c => c.comboId)).toEqual(spot.comboIds);
     }
   });
-  it('商业区外的荣誉廊优先，搬迁免费，可手动复建', () => {
+  it('商业区外的荣誉廊优先，搬迁免费，限建一座且可迁回', () => {
     const s = game();
     const result = autoPlaceFacilityOnCampus(s, 'honor_wall');
     expect(result.newlyDiscoveredCombos).toContain('honor_corridor');
@@ -36,7 +36,9 @@ describe('4.1 校园商店', () => {
     const money = s.funds;
     expect(relocateFacility(s, uid, 0, 0).ok).toBe(true);
     expect(s.funds).toBe(money);
-    expect(placeFacilityOnCampus(s, 'honor_wall', gx, gy).newlyDiscoveredCombos).toEqual([]);
+    expect(placeFacilityOnCampus(s, 'honor_wall', gx, gy).ok).toBe(false);
+    expect(relocateFacility(s, uid, gx, gy)).toMatchObject({ ok: true, newlyDiscoveredCombos: [] });
+    expect(s.funds).toBe(money);
     expect(s.activeCombos.some(c => c.comboId === 'honor_corridor')).toBe(true);
   });
   it('满图、资金不足与未解锁均不扣款', () => {

@@ -9,8 +9,10 @@ import {
 import { RIVAL_CHARACTER_MAP } from '../data/storyline';
 import { ManagerPortrait, PlayerAvatar } from '../renderer/animeArt';
 import { audioEngine } from '../engine/audioEngine';
+import type { HeroineCue } from '../data/voiceManifest';
 
 import { GalgameStage, emotionNames } from './GalgameStage';
+import { RivalBadge } from './RivalBadge';
 import type { GameSettings, HeroineId } from '../engine/types';
 import { HEROINES, type HeroineLine, type ChapterChoice } from '../data/heroinesV4';
 
@@ -41,6 +43,7 @@ export const OPENING_STORY_CHOICES: OpeningChoiceOption[] = [
 interface StoryDialogModalProps {
   state: GameState;
   node: StoryNodeDef;
+  reducedMotion?: boolean;
   isReplay?: boolean;
   extraLines?: StoryDialogueLine[];
   cgUrl?: string;
@@ -123,6 +126,7 @@ export interface PersonalScene {
   cg?: string;
   cgStart?: number;
   audioUrl?: (index: number) => string | undefined;
+  voiceCue?: HeroineCue;
 }
 
 interface PersonalProps {
@@ -156,7 +160,11 @@ function PersonalStory({ scene, state, settings, onSettings, onCancel, onComplet
   const isCg = !!scene.cg && idx >= (scene.cgStart ?? 0);
   const speaker = (l: HeroineLine) => l.speaker === 'me' ? '我' : l.speaker ? '旁白' : profile.name;
   const clip = scene.audioUrl?.(choice ? scene.lines.length + (picked ?? 0) : idx);
-  const voice = !!settings.voiceEnabled;
+  const voice = settings.voiceEnabled;
+  const volume = settings.voiceVolume;
+  // The fifth act opens on a shared scene. Keep the confession with its true-love CG.
+  const cueIndex = scene.voiceCue === 'confess' ? scene.cgStart : 0;
+  const cue = !choice && idx === cueIndex ? scene.voiceCue : undefined;
 
   useEffect(() => {
     if (typed || hide || log) return;
@@ -165,23 +173,43 @@ function PersonalStory({ scene, state, settings, onSettings, onCancel, onComplet
   }, [chars, line, typed, hide, log]);
 
   useEffect(() => {
-    if (!voice || line.speaker || log || hide) return;
+    if (!voice || !volume || (!cue && line.speaker) || log || hide || document.hidden) return;
     let stopped = false;
     const speak = () => {
-      if (stopped || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
+      if (line.speaker || stopped || document.hidden || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return;
+      const local = window.speechSynthesis.getVoices().find(v => v.localService && /^zh[-_]CN/i.test(v.lang));
+      if (!local) return;
       const utterance = new SpeechSynthesisUtterance(line.text);
+      utterance.voice = local;
       utterance.lang = 'zh-CN';
+      utterance.volume = volume;
       window.speechSynthesis.speak(utterance);
     };
     const audio = clip ? new Audio(clip) : null;
-    if (audio) void audio.play().catch(speak);
-    else speak();
-    return () => {
+    // Let the parent apply any voice toggle before deciding whether to play.
+    queueMicrotask(async () => {
+      if (stopped) return;
+      if (cue && await audioEngine.playVoice(`${scene.id}_${cue}`)) return;
+      if (stopped) return;
+      if (audio) {
+        audio.volume = volume;
+        void audio.play().catch(speak);
+      } else speak();
+    });
+    const silenceClip = () => {
+      if (!document.hidden) return;
       stopped = true;
+      audio?.pause();
+    };
+    document.addEventListener('visibilitychange', silenceClip);
+    return () => {
+      document.removeEventListener('visibilitychange', silenceClip);
+      stopped = true;
+      if (cue) audioEngine.stopVoice();
       audio?.pause();
       window.speechSynthesis?.cancel();
     };
-  }, [voice, line, clip, log, hide]);
+  }, [voice, volume, line, clip, cue, scene.id, log, hide]);
 
   function advance() {
     if (done.current) return;
@@ -236,6 +264,7 @@ function PersonalStory({ scene, state, settings, onSettings, onCancel, onComplet
 const MainStory: React.FC<StoryDialogModalProps> = ({
   state,
   node,
+  reducedMotion = false,
   isReplay = false,
   extraLines,
   cgUrl,
@@ -252,7 +281,7 @@ const MainStory: React.FC<StoryDialogModalProps> = ({
   // stage 0: Shot 1 Campus Gate pan + poetic caption (0..2.0s)
   // stage 1: Flash cut + Shot 2 Home Run Impact + Animated Title Card Wipe (2.0..4.4s)
   // stage 2: Interactive Full-Screen CG Galgame Dialogue
-  const [introStage, setIntroStage] = useState<0 | 1 | 2>(isOpeningNode ? 0 : 2);
+  const [introStage, setIntroStage] = useState<0 | 1 | 2>(isOpeningNode && !reducedMotion ? 0 : 2);
   const [idx, setIdx] = useState(0);
   const [typedChars, setTypedChars] = useState(0);
   const [autoPlay, setAutoPlay] = useState(false);
@@ -273,18 +302,18 @@ const MainStory: React.FC<StoryDialogModalProps> = ({
   // Reset all local cutscene state cleanly when node.id changes
   useEffect(() => {
     finishedRef.current = false;
-    setIntroStage(isOpeningNode ? 0 : 2);
+    setIntroStage(isOpeningNode && !reducedMotion ? 0 : 2);
     setIdx(0);
     setTypedChars(0);
     setAutoPlay(false);
     setHideUi(false);
     setShowLog(false);
     setChoicePicked(null);
-  }, [node.id, isOpeningNode]);
+  }, [node.id, isOpeningNode, reducedMotion]);
 
   const currentLine = allLines[Math.min(idx, allLines.length - 1)];
   const isLast = idx >= allLines.length - 1;
-  const isTypingDone = typedChars >= currentLine.text.length;
+  const isTypingDone = reducedMotion || typedChars >= currentLine.text.length;
   const showOpeningChoices =
     isOpeningNode &&
     introStage === 2 &&
@@ -319,8 +348,7 @@ const MainStory: React.FC<StoryDialogModalProps> = ({
 
   // Trigger flash & SFX on dramatic line transitions
   useEffect(() => {
-    setTypedChars(0);
-    if (isOpeningNode && introStage === 2) {
+    if (!reducedMotion && isOpeningNode && introStage === 2) {
       const shot = OPENING_LINE_SHOTS[Math.min(idx, OPENING_LINE_SHOTS.length - 1)];
       if (shot?.flash) {
         setFlashKey((k) => k + 1);
@@ -329,17 +357,16 @@ const MainStory: React.FC<StoryDialogModalProps> = ({
         }
       }
     }
-  }, [idx, node.id, isOpeningNode, introStage]);
+  }, [idx, node.id, isOpeningNode, introStage, reducedMotion]);
 
   // Typewriter tick
   useEffect(() => {
-    if (introStage !== 2) return;
-    if (typedChars >= currentLine.text.length) return;
+    if (introStage !== 2 || isTypingDone) return;
     const timer = window.setTimeout(() => {
       setTypedChars((c) => Math.min(currentLine.text.length, c + 2));
     }, 24);
     return () => window.clearTimeout(timer);
-  }, [typedChars, currentLine.text, introStage]);
+  }, [typedChars, currentLine.text, introStage, isTypingDone]);
 
   // Auto-play advance (uses ref so parent re-renders never reset timer!)
   useEffect(() => {
@@ -348,11 +375,12 @@ const MainStory: React.FC<StoryDialogModalProps> = ({
       if (isLast) {
         safeFinish();
       } else {
+        setTypedChars(0);
         setIdx((i) => i + 1);
       }
     }, 2100);
     return () => window.clearTimeout(timer);
-  }, [introStage, autoPlay, isTypingDone, isLast, showOpeningChoices, showLog, hideUi]);
+  }, [introStage, autoPlay, idx, isTypingDone, isLast, showOpeningChoices, showLog, hideUi]);
 
   // Determine current full-screen CG & camera motion
   const openingShot = isOpeningNode
@@ -461,7 +489,7 @@ const MainStory: React.FC<StoryDialogModalProps> = ({
   const speakerInfo = getSpeakerInfo(currentLine.speaker);
   const portrait = introStage === 2 ? renderPortrait(currentLine.speaker) : null;
   const emoBadge = detectEmotionBadge(currentLine.text);
-  const shownText = currentLine.text.slice(0, typedChars);
+  const shownText = isTypingDone ? currentLine.text : currentLine.text.slice(0, typedChars);
 
   const handleAdvance = () => {
     if (introStage < 2) {
@@ -482,6 +510,7 @@ const MainStory: React.FC<StoryDialogModalProps> = ({
     if (isLast) {
       safeFinish();
     } else {
+      setTypedChars(0);
       setIdx((i) => i + 1);
     }
   };
@@ -510,6 +539,34 @@ const MainStory: React.FC<StoryDialogModalProps> = ({
       onClick={handleAdvance}
     >
       <style>{`
+        .story-toolbar {
+          flex: none;
+          gap: 8px;
+          padding: calc(var(--safe-top) + 14px) calc(var(--safe-right) + 22px) 14px calc(var(--safe-left) + 22px);
+        }
+        .story-toolbar > div:first-child { min-width: 0; }
+        .story-toolbar span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+        .story-toolbar > div:last-child { white-space: nowrap; flex: none; }
+        .story-stack {
+          position: relative;
+          z-index: 5;
+          min-height: 0;
+          overflow-y: auto;
+          padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
+        }
+        .story-oath { margin: 0 auto 14px; gap: 8px; }
+        .story-oath .btn { padding: 11px 18px; }
+        .story-dialogue { padding: 16px 22px; margin: 0 auto 20px; }
+        .story-text { font-size: 16.5px; line-height: 1.7; min-height: 54px; }
+        @media (max-height: 480px) {
+          .story-toolbar { padding: calc(var(--safe-top) + 4px) calc(var(--safe-right) + 8px) 6px calc(var(--safe-left) + 8px); }
+          .story-toolbar span + span { display: none; }
+          .story-toolbar .btn { padding: 3px 7px; min-height: 30px; }
+          .story-oath { margin-bottom: 8px; gap: 5px; }
+          .story-oath .btn { padding: 4px 10px; min-height: 36px; }
+          .story-dialogue { margin-bottom: 6px; padding: 6px 12px; }
+          .story-text { font-size: 15px; line-height: 1.4; min-height: 0; }
+        }
         @keyframes galZoomIn {
           0% { transform: scale(1.0) translate(0, 0); }
           100% { transform: scale(1.09) translate(-1%, -0.8%); }
@@ -561,11 +618,11 @@ const MainStory: React.FC<StoryDialogModalProps> = ({
             width: '100%',
             height: '100%',
             objectFit: 'cover',
-            animation: bgAnimName,
+            animation: reducedMotion ? 'none' : bgAnimName,
           }}
         />
         {/* Ambient drifting mood particles */}
-        {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((pIdx) => (
+        {!reducedMotion && [0, 1, 2, 3, 4, 5, 6, 7, 8].map((pIdx) => (
           <span
             key={pIdx}
             style={{
@@ -596,7 +653,7 @@ const MainStory: React.FC<StoryDialogModalProps> = ({
       </div>
 
       {/* LAYER 1.5: White Flash Cut Transition Overlay */}
-      {flashKey > 0 && (
+      {!reducedMotion && flashKey > 0 && (
         <div
           key={`flash-${flashKey}`}
           style={{
@@ -694,12 +751,12 @@ const MainStory: React.FC<StoryDialogModalProps> = ({
         <div
           style={{
             position: 'relative',
-            zIndex: 3,
+            zIndex: 6,
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            padding: '14px 22px',
           }}
+          className="story-toolbar"
           onClick={(e) => e.stopPropagation()}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -765,10 +822,11 @@ const MainStory: React.FC<StoryDialogModalProps> = ({
             alignItems: 'flex-end',
             flex: 1,
             paddingBottom: 10,
-            animation: 'galCharEnter 0.32s ease-out',
+            minHeight: 0,
+            animation: reducedMotion ? 'none' : 'galCharEnter 0.32s ease-out',
           }}
         >
-          <div style={{ position: 'relative', animation: 'galFloat 3.4s ease-in-out infinite' }}>
+          <div style={{ position: 'relative', animation: reducedMotion ? 'none' : 'galFloat 3.4s ease-in-out infinite' }}>
             {portrait}
             {emoBadge && (
               <span
@@ -797,130 +855,128 @@ const MainStory: React.FC<StoryDialogModalProps> = ({
       {/* Spacer when full-screen CG owns the center */}
       {introStage === 2 && (!portrait || hideUi) && <div style={{ flex: 1 }} />}
 
-      {/* Opening Interactive 3-Choice Oath Branch */}
-      {introStage === 2 && !hideUi && showOpeningChoices && (
-        <div
-          style={{
-            position: 'relative',
-            zIndex: 5,
-            maxWidth: 780,
-            width: '92vw',
-            margin: '0 auto 14px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8,
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div style={{ textAlign: 'center', color: '#fef08a', fontWeight: 900, fontSize: 14, textShadow: '0 2px 8px #000' }}>
-            ★ 做出你的高一开学宣言（影响初始加成与经理好感）
-          </div>
-          {OPENING_STORY_CHOICES.map((opt) => (
-            <button
-              key={opt.id}
-              className="btn btn-primary"
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '11px 18px',
-                background: 'rgba(10, 16, 30, 0.9)',
-                border: '2px solid #facc15',
-                color: '#fff',
-              }}
-              onClick={() => {
-                if (finishedRef.current) return;
-                setChoicePicked(opt.id);
-                onApplyOpeningChoice?.(opt.id);
-                safeFinish();
-              }}
-            >
-              <span style={{ fontWeight: 900, fontSize: 14.5 }}>{opt.label}</span>
-              <span style={{ fontSize: 12, color: '#fde047', fontWeight: 700 }}>{opt.rewardHint}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Full-Width Galgame Dialogue Box at Bottom */}
       {introStage === 2 && !hideUi && (
-        <div
-          style={{
-            position: 'relative',
-            zIndex: 4,
-            maxWidth: 1020,
-            width: '94vw',
-            margin: '0 auto 20px',
-            background: 'rgba(8, 13, 26, 0.86)',
-            backdropFilter: 'blur(6px)',
-            border: `2px solid ${speakerInfo.accent}`,
-            borderRadius: 18,
-            padding: '16px 22px',
-            boxShadow: '0 14px 36px rgba(0,0,0,0.6)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span
-                style={{
-                  background: speakerInfo.accent,
-                  color: '#fff',
-                  fontWeight: 900,
-                  fontSize: 15,
-                  padding: '3px 14px',
-                  borderRadius: 999,
-                }}
-              >
-                {speakerInfo.name}
-              </span>
-              <span style={{ color: '#cbd5e1', fontSize: 12.5, fontWeight: 700 }}>
-                {speakerInfo.badge}
-              </span>
-            </div>
-            <span style={{ color: '#94a3b8', fontSize: 12 }}>
-              {idx + 1} / {allLines.length}
-            </span>
-          </div>
-
-          <div
-            style={{
-              color: '#f8fafc',
-              fontSize: 16.5,
-              lineHeight: 1.7,
-              minHeight: 54,
-              fontWeight: 600,
-            }}
-          >
-            {shownText}
-            {!isTypingDone && <span style={{ color: '#facc15' }}>▌</span>}
-          </div>
-
-          {!isReplay && node.rewardSummary && isLast && isTypingDone && !showOpeningChoices && (
+        <div className="story-stack">
+          {/* Opening Interactive 3-Choice Oath Branch */}
+          {showOpeningChoices && (
             <div
               style={{
-                marginTop: 8,
-                padding: '6px 12px',
-                borderRadius: 8,
-                background: 'rgba(250, 204, 21, 0.16)',
-                color: '#fde047',
-                fontSize: 12.5,
-                fontWeight: 800,
+                position: 'relative',
+                zIndex: 5,
+                maxWidth: 780,
+                width: '92%',
+                display: 'flex',
+                flexDirection: 'column',
               }}
+              className="story-oath"
+              onClick={(e) => e.stopPropagation()}
             >
-              🎁 章节奖励：{node.rewardSummary}
+              <div style={{ textAlign: 'center', color: '#fef08a', fontWeight: 900, fontSize: 14, textShadow: '0 2px 8px #000' }}>
+                ★ 做出你的高一开学宣言（影响初始加成与经理好感）
+              </div>
+              {OPENING_STORY_CHOICES.map((opt) => (
+                <button
+                  key={opt.id}
+                  className="btn btn-primary"
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    background: 'rgba(10, 16, 30, 0.9)',
+                    border: '2px solid #facc15',
+                    color: '#fff',
+                  }}
+                  onClick={() => {
+                    if (finishedRef.current) return;
+                    setChoicePicked(opt.id);
+                    onApplyOpeningChoice?.(opt.id);
+                    safeFinish();
+                  }}
+                >
+                  <span style={{ fontWeight: 900, fontSize: 14.5 }}>{opt.label}</span>
+                  <span style={{ fontSize: 12, color: '#fde047', fontWeight: 700 }}>{opt.rewardHint}</span>
+                </button>
+              ))}
             </div>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
-            <span style={{ color: '#fde047', fontSize: 12.5, fontWeight: 800 }}>
-              {!isTypingDone
-                ? '点击快速显示 ▸'
-                : showOpeningChoices
-                  ? '请选择你的开学宣言 ▴'
-                  : isLast
-                    ? '点击进入校园 ✔'
-                    : '点击继续 ▾'}
-            </span>
+          {/* Full-Width Galgame Dialogue Box at Bottom */}
+          <div
+            style={{
+              position: 'relative',
+              zIndex: 4,
+              maxWidth: 1020,
+              width: '94%',
+              background: 'rgba(8, 13, 26, 0.86)',
+              backdropFilter: 'blur(6px)',
+              border: `2px solid ${speakerInfo.accent}`,
+              borderRadius: 18,
+              boxShadow: '0 14px 36px rgba(0,0,0,0.6)',
+            }}
+            className="story-dialogue"
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                <span
+                  style={{
+                    background: speakerInfo.accent,
+                    color: '#fff',
+                    fontWeight: 900,
+                    fontSize: 15,
+                    padding: '3px 14px',
+                    borderRadius: 999,
+                  }}
+                >
+                  {speakerInfo.name}
+                </span>
+                <span style={{ color: '#cbd5e1', fontSize: 12.5, fontWeight: 700 }}>
+                  {speakerInfo.badge}
+                </span>
+                {isRivalSpeaker(currentLine.speaker) && <RivalBadge school={currentLine.speaker} />}
+              </div>
+              <span style={{ color: '#94a3b8', fontSize: 12 }}>
+                {idx + 1} / {allLines.length}
+              </span>
+            </div>
+
+            <div
+              className="story-text"
+              style={{
+                color: '#f8fafc',
+                fontWeight: 600,
+              }}
+            >
+              {shownText}
+              {!isTypingDone && <span style={{ color: '#facc15' }}>▌</span>}
+            </div>
+
+            {!isReplay && node.rewardSummary && isLast && isTypingDone && !showOpeningChoices && (
+              <div
+                style={{
+                  marginTop: 8,
+                  padding: '6px 12px',
+                  borderRadius: 8,
+                  background: 'rgba(250, 204, 21, 0.16)',
+                  color: '#fde047',
+                  fontSize: 12.5,
+                  fontWeight: 800,
+                }}
+              >
+                🎁 章节奖励：{node.rewardSummary}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+              <span style={{ color: '#fde047', fontSize: 12.5, fontWeight: 800 }}>
+                {!isTypingDone
+                  ? '点击快速显示 ▸'
+                  : showOpeningChoices
+                    ? '请选择你的开学宣言 ▴'
+                    : isLast
+                      ? '点击进入校园 ✔'
+                      : '点击继续 ▾'}
+              </span>
+            </div>
           </div>
         </div>
       )}

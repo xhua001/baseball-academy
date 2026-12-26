@@ -32,7 +32,7 @@ export const HEROINES: Record<HeroineId, HeroineProfile> = {
   wen_zhixia: {
     name: '温知夏', title: '《青春体坛》高校特约女记者', color: '#2EC4B6',
     bio: '住在弄堂隔壁的青梅竹马，小时候总让你喊她姐姐。胸前挂着银色单反，口袋里揣着薄荷糖。校刊暗房的钥匙只借给守得住秘密的人。',
-    outfit: '薄荷绿外拍背心', cheer: '别看镜头，朝前跑！这一页我来替你留着！', perk: '校外拉票人气',
+    outfit: '薄荷绿外拍背心', cheer: '别看镜头，朝前跑！这一页我来替你留着！', perk: '校外拉票人气与领队探险声望',
   },
   lu_zhaoning: {
     name: '陆昭宁', title: '京华附中 · 首席经理', color: '#E63946',

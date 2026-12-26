@@ -1,3 +1,4 @@
+import { getCoachTalentBonuses, getShopCost } from './coachTalentEngine';
 import {
   ActiveCombo,
   GameState,
@@ -6,6 +7,12 @@ import {
 } from './types';
 import { FACILITY_MAP } from '../data/facilities';
 import { COMBOS, COMBO_MAP } from '../data/combos';
+
+export function isFacilityLimitReached(state: Pick<GameState, 'facilities'>, defId: string) {
+  return defId === 'honor_wall' && state.facilities.some(f => f.defId === defId);
+}
+
+const wallLimitError = '学院荣誉墙限建 1 座，可升级已有荣誉墙';
 
 export function canPlaceFacility(
   facilities: PlacedFacility[],
@@ -18,6 +25,7 @@ export function canPlaceFacility(
 ): boolean {
   const def = FACILITY_MAP[defId];
   if (!def) return false;
+  if (!ignoreUid && isFacilityLimitReached({ facilities }, defId)) return false;
   if (gx < 0 || gy < 0 || gx + def.width > gridWidth || gy + def.height > gridHeight) {
     return false;
   }
@@ -108,6 +116,9 @@ export function placeFacilityOnCampus(
 ): { ok: boolean; error?: string; newlyDiscoveredCombos: string[] } {
   const def = FACILITY_MAP[defId];
   if (!def) return { ok: false, error: '设施不存在', newlyDiscoveredCombos: [] };
+  if (isFacilityLimitReached(state, defId)) {
+    return { ok: false, error: wallLimitError, newlyDiscoveredCombos: [] };
+  }
   if (state.reputation < def.unlockReputation) {
     return {
       ok: false,
@@ -115,14 +126,15 @@ export function placeFacilityOnCampus(
       newlyDiscoveredCombos: [],
     };
   }
-  if (state.funds < def.cost) {
+  const cost = getShopCost(state, def.cost);
+  if (state.funds < cost) {
     return { ok: false, error: '学院资金不足', newlyDiscoveredCombos: [] };
   }
   if (!canPlaceFacility(state.facilities, state.gridWidth, state.gridHeight, defId, gx, gy)) {
     return { ok: false, error: '该位置已被占用或超出范围', newlyDiscoveredCombos: [] };
   }
 
-  state.funds -= def.cost;
+  state.funds -= cost;
   const newFac: PlacedFacility = {
     uid: `fac_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     defId,
@@ -261,7 +273,8 @@ export function computeMonthlyCampusSummary(state: GameState): {
     const def = FACILITY_MAP[fac.defId];
     if (!def) continue;
     const lvMult = 1 + (fac.level - 1) * 0.25;
-    income += Math.round(def.incomePerMonth * lvMult);
+    const output = fac.defId === 'honor_wall' ? getCoachTalentBonuses(state).honorWallMultiplier : 1;
+    income += Math.round(def.incomePerMonth * lvMult) * output;
     upkeep += def.upkeep;
 
     // Rainy weather doubles indoor dome output!
@@ -275,7 +288,7 @@ export function computeMonthlyCampusSummary(state: GameState): {
     for (const [k, v] of Object.entries(def.pointOutput)) {
       const pt = k as TrainingPointType;
       if (typeof v === 'number') {
-        points[pt] += Math.round(v * lvMult * weatherMult);
+        points[pt] += Math.round(v * lvMult * weatherMult) * output;
       }
     }
     if (def.fatigueDelta < 0) {
@@ -283,9 +296,9 @@ export function computeMonthlyCampusSummary(state: GameState): {
     }
   }
 
-  // Combo bonuses
-  for (const ac of state.activeCombos) {
-    const combo = COMBO_MAP[ac.comboId];
+  // Keep all groups for map highlights, but only pay each combo once.
+  for (const id of new Set(state.activeCombos.map(c => c.comboId))) {
+    const combo = COMBO_MAP[id];
     if (!combo) continue;
     income += combo.incomeBonus;
     fatigueRelief += combo.fatigueReduction;
@@ -333,13 +346,13 @@ export interface FacilityPlacement {
 
 export function findOptimalFacilityPlacement(state: GameState, defId: string): FacilityPlacement | null {
   const def = FACILITY_MAP[defId];
-  if (!def) return null;
+  if (!def || isFacilityLimitReached(state, defId)) return null;
   const { gridWidth: w, gridHeight: h, facilities } = state;
-  const [zone, ax, ay] = zones[def.category];
+  const [, ax, ay] = zones[def.category];
   const related = COMBOS.filter(c => c.facilityIds.includes(defId));
   const active = new Set(detectActiveCombos(facilities, related).map(c => c.comboId));
   const remaining = related.filter(c => !active.has(c.id));
-  const partners = new Set(related.flatMap(c => c.facilityIds.filter(id => id !== defId)));
+  const partners = new Set(remaining.flatMap(c => c.facilityIds.filter(id => id !== defId)));
   let best: FacilityPlacement | null = null;
   for (let gy = 0; gy <= h - def.height; gy++) {
     for (let gx = 0; gx <= w - def.width; gx++) {
@@ -347,21 +360,29 @@ export function findOptimalFacilityPlacement(state: GameState, defId: string): F
       const preview = { uid: 'preview', gx, gy, defId, level: 1 };
       const comboIds = [...new Set(detectActiveCombos([...facilities, preview], remaining).map(c => c.comboId))];
       let score = comboIds.reduce((n, id) => n + (state.discoveredComboIds.includes(id) ? 1000 : 1200), 0);
-      let adjacent = 0;
+      let sharedEdge = 0;
       for (const other of facilities) {
         const d = edgeDistance(preview, other);
-        if (d === 1) adjacent++;
+        if (d === 1) {
+          // A diagonal corner shares no edge. Prefer flush rows even for large buildings.
+          const { width, height } = FACILITY_MAP[other.defId];
+          sharedEdge += Math.min(gx + def.width, other.gx + width) - Math.max(gx, other.gx)
+            + Math.min(gy + def.height, other.gy + height) - Math.max(gy, other.gy);
+        }
         if (d <= 2 && partners.has(other.defId)) score += 180 + (2 - d) * 8;
       }
-      const distance = Math.hypot((gx + def.width / 2) / w - ax, (gy + def.height / 2) / h - ay);
+      const x = (gx + def.width / 2) / w;
+      const y = (gy + def.height / 2) / h;
+      const distance = Math.hypot(x - ax, y - ay);
       score += Math.max(0, 80 - distance * 100);
-      if (def.width === 1 && def.height === 1) {
-        const edge = !gx || !gy || gx === w - 1 || gy === h - 1;
-        score += Math.min(40, (edge ? 24 : 0) + adjacent * 12);
-      }
+      const edge = !gx || !gy || gx === w - 1 || gy === h - 1;
+      const borderBonus = def.width === 1 && def.height === 1 && edge ? 24 : 0;
+      score += Math.min(40, borderBonus + sharedEdge * 12);
       // A dense cluster of potential partners must never outweigh an actual activation.
       if (!best || comboIds.length > best.comboIds.length ||
           (comboIds.length === best.comboIds.length && score > best.score)) {
+        const [zone] = Object.values(zones).reduce((near, z) =>
+          Math.hypot(x - z[1], y - z[2]) < Math.hypot(x - near[1], y - near[2]) ? z : near);
         best = { gx, gy, zone, score, comboIds };
       }
     }
@@ -370,6 +391,9 @@ export function findOptimalFacilityPlacement(state: GameState, defId: string): F
 }
 
 export function autoPlaceFacilityOnCampus(state: GameState, defId: string) {
+  if (isFacilityLimitReached(state, defId)) {
+    return { ok: false, error: wallLimitError, placement: null, newlyDiscoveredCombos: [] };
+  }
   const placement = findOptimalFacilityPlacement(state, defId);
   if (!placement) return { ok: false, error: '校园空地不足，可拆除或搬迁腾出空间', placement, newlyDiscoveredCombos: [] };
   return { ...placeFacilityOnCampus(state, defId, placement.gx, placement.gy), placement };

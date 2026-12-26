@@ -1,5 +1,7 @@
+import { getCoachTalentBonuses } from './coachTalentEngine';
 import {
   AppearanceConfig,
+  GameState,
   Player,
   PlayerStats,
   Position,
@@ -8,6 +10,7 @@ import {
 import { EQUIPMENT_MAP, HAIR_COLORS, UNIFORMS } from '../data/traits';
 import { PLAYER_ARTWORK } from '../data/playerArtwork';
 import { assignRosterArtwork, protagonistArtworkId } from './portraitAssignment';
+import { getStatCapsForPlayer } from './progressionEngine';
 import {
   ROOKIE_GIVEN_NAMES_MALE,
   ROOKIE_SURNAMES,
@@ -360,14 +363,16 @@ export function assignDefaultLineup(roster: Player[]): void {
 
 export function getEffectiveStats(
   player: Player,
-  equipmentStars?: Record<string, number>
+  equipmentStars?: Record<string, number>,
+  state?: GameState
 ): PlayerStats {
   const s: PlayerStats = { ...player.stats };
   for (const eqId of new Set(player.equipmentIds)) {
     const eq = EQUIPMENT_MAP.get(eqId);
     if (!eq) continue;
     const star = equipmentStars?.[eqId] ?? 1;
-    const mult = getEquipmentStarMultiplier(star);
+    const heirloom = state && eqId.startsWith('heirloom_') ? getCoachTalentBonuses(state).heirloomMultiplier : 1;
+    const mult = getEquipmentStarMultiplier(star) * heirloom;
     for (const [k, v] of Object.entries(eq.statBonus)) {
       const key = k as keyof PlayerStats;
       if (typeof v === 'number') {
@@ -387,27 +392,27 @@ export function getEffectiveStats(
   if (aptMult !== 1) {
     s.defense = Math.round(s.defense * aptMult);
   }
-  const capBonus = player.statCapBonus ?? 0;
-  const maxStat = (player.isEasterEggSSR ? 115 : player.rarity === 'SSR' ? 110 : 99) + capBonus;
-  const maxVel = (player.isEasterEggSSR ? 168 : player.rarity === 'SSR' ? 165 : 160) + Math.min(4, Math.floor(capBonus / 2));
-  s.power = Math.min(maxStat, s.power);
-  s.contact = Math.min(maxStat, s.contact);
-  s.speed = Math.min(maxStat, s.speed);
-  s.defense = Math.min(maxStat, s.defense);
-  s.arm = Math.min(maxStat, s.arm);
-  s.control = Math.min(maxStat, s.control);
-  s.breaking = Math.min(maxStat, s.breaking);
-  s.stamina = Math.min(maxStat, s.stamina);
+  // Keep fractional gains from forging above the training cap, even for small bonuses.
+  const { statCap, velCap } = getStatCapsForPlayer(player, state);
+  for (const key of Object.keys(s) as (keyof PlayerStats)[]) {
+    if (key === 'study') continue;
+    const cap = key === 'velocity' ? velCap : statCap;
+    if (s[key] > cap) {
+      const overflow = Math.min(20, (s[key] - cap) * 0.35);
+      s[key] = Math.round((cap + overflow) * 100) / 100;
+    }
+  }
   s.study = Math.min(100, s.study);
-  s.velocity = Math.min(maxVel, s.velocity);
+  s.velocity = Math.min(168, s.velocity);
   return s;
 }
 
 export function getPlayerOverall(
   player: Player,
-  equipmentStars?: Record<string, number>
+  equipmentStars?: Record<string, number>,
+  state?: GameState
 ): number {
-  const s = getEffectiveStats(player, equipmentStars);
+  const s = getEffectiveStats(player, equipmentStars, state);
   const batScore = (s.power + s.contact + s.speed + s.defense + s.arm) / 5;
   const pitchScore =
     ((s.velocity - 105) * 1.5 + s.control + s.breaking + s.stamina) / 4;
@@ -422,13 +427,14 @@ export function getPlayerOverall(
 
 export function getTeamRating(
   roster: Player[],
-  equipmentStars?: Record<string, number>
+  equipmentStars?: Record<string, number>,
+  state?: GameState
 ): number {
   const active = roster.filter((p) => p.battingOrder !== null || p.isStartingPitcher);
   const list = active.length > 0 ? active : roster;
   if (list.length === 0) return 40;
   const avg =
-    list.reduce((sum, p) => sum + getPlayerOverall(p, equipmentStars), 0) / list.length;
+    list.reduce((sum, p) => sum + getPlayerOverall(p, equipmentStars, state), 0) / list.length;
   return Math.round(avg);
 }
 

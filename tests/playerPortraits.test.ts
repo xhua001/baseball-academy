@@ -106,7 +106,7 @@ describe('Illustrated player portraits', () => {
         schoolName: state.schoolName,
         funds: state.funds,
         managers: state.managers,
-        inventoryEquipment: state.inventoryEquipment,
+        inventoryEquipment: [...state.inventoryEquipment, 'bamboo_bat'],
       });
       expect(JSON.parse(raw).savedAt).toBe(savedAt);
       expect(setItem).toHaveBeenCalledTimes(1);

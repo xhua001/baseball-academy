@@ -1,4 +1,9 @@
-import { GameSettings } from './types';
+import type { GameSettings } from './types';
+import { VOICE_CLIPS, type VoiceClipId } from '../data/voiceManifest';
+
+const voicePaths = new Map(VOICE_CLIPS.map(clip => [clip.id, clip.path]));
+const audioDefaults = { voiceEnabled: true, voiceVolume: 0.9, clutchManualEnabled: true };
+type AudioSettings = Omit<GameSettings, keyof typeof audioDefaults> & Partial<typeof audioDefaults>;
 
 export type BgmMode = 'title' | 'campus' | 'camp' | 'match' | 'rival' | 'clutch'
   | 'date' | 'story' | 'victory' | 'graduation';
@@ -19,7 +24,12 @@ class AudioEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private bgm: { mode: BgmMode; node: AudioBufferSourceNode; gain: GainNode; started: number } | null = null;
-  private outgoing: AudioBufferSourceNode | null = null;
+  private outgoing: { node: AudioBufferSourceNode; gain: GainNode; end: number } | null = null;
+  private musicBuffers = new Map<BgmMode, AudioBuffer>();
+  private musicBus: GainNode | null = null;
+  private voiceBuffers = new Map<VoiceClipId, AudioBuffer>();
+  private voiceLoad: AbortController | null = null;
+  private voice: { node: AudioBufferSourceNode; gain: GainNode } | null = null;
   private loading: AbortController | null = null;
   private desiredBgmMode: BgmMode | null = null;
   private offsets = new Map<BgmMode, number>();
@@ -27,6 +37,7 @@ class AudioEngine {
   private hidden = typeof document !== 'undefined' && document.hidden;
   private unlockListenersAttached = false;
   private settings: GameSettings = {
+    ...audioDefaults,
     fpsCap: 60,
     bgmEnabled: true,
     sfxEnabled: true,
@@ -35,7 +46,7 @@ class AudioEngine {
   };
 
   private attachUnlockListeners(): void {
-    if (this.unlockListenersAttached || typeof window === 'undefined') return;
+    if (this.unlockListenersAttached || typeof window === 'undefined' || !window.addEventListener) return;
     this.unlockListenersAttached = true;
     const events: (keyof WindowEventMap)[] = ['pointerdown', 'touchend', 'click', 'keydown'];
     const detach = () => {
@@ -43,6 +54,7 @@ class AudioEngine {
       this.unlockListenersAttached = false;
     };
     const unlock = () => {
+      if (this.hidden) return;
       if (!this.ctx) {
         detach();
         return;
@@ -70,11 +82,21 @@ class AudioEngine {
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext })
           .webkitAudioContext;
-      if (Ctx) this.ctx = new Ctx();
+      if (Ctx) {
+        const ctx = new Ctx();
+        this.ctx = ctx;
+        ctx.onstatechange = () => {
+          // A rapid hide/show can finish suspending after the app is visible again.
+          if (!this.hidden && ((ctx.state as string) === 'interrupted' || ctx.state === 'suspended')) {
+            this.ensureContext();
+          }
+        };
+      }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
+    const ctx = this.ctx;
+    if (ctx && !this.hidden && (ctx.state as string) !== 'running') {
       this.attachUnlockListeners();
-      this.ctx.resume().catch(() => {});
+      void ctx.resume().catch(() => {});
     }
     return this.ctx;
   }
@@ -106,14 +128,23 @@ class AudioEngine {
     return this.desiredBgmMode;
   }
 
-  public updateSettings(s: GameSettings): void {
-    this.settings = { ...s };
+  public updateSettings(s: AudioSettings): void {
+    this.settings = { ...audioDefaults, ...s };
+    if (!this.settings.voiceEnabled || !this.settings.voiceVolume) this.stopVoice();
+    else if (this.voice && this.ctx) {
+      this.voice.gain.gain.setTargetAtTime(this.settings.voiceVolume, this.ctx.currentTime, 0.025);
+    }
     this.syncMusic();
   }
 
   public setHidden(hidden: boolean): void {
     this.hidden = hidden;
-    this.syncMusic();
+    if (hidden) {
+      this.stopVoice();
+      if (typeof window !== 'undefined') window.speechSynthesis?.cancel();
+      void this.ctx?.suspend?.().catch(() => {});
+    }
+    this.syncMusic(!hidden);
   }
 
   public startBgm(mode: BgmMode, dialogue = false): void {
@@ -149,13 +180,101 @@ class AudioEngine {
     }
   }
 
-  private retire(fade: number): void {
-    // Bound memory even if the player opens several panels during a crossfade.
-    this.outgoing?.stop();
-    this.outgoing = null;
-    const current = this.bgm;
-    if (!current || !this.ctx) return;
+  // One bus covers both sides of a BGM crossfade without disturbing track fades or SFX.
+  private musicOutput(ctx: AudioContext): GainNode {
+    if (!this.musicBus) {
+      this.musicBus = ctx.createGain();
+      this.musicBus.gain.value = this.voice ? 0.4 : 1;
+      this.musicBus.connect(ctx.destination);
+    }
+    return this.musicBus;
+  }
+
+  private duckMusic(active: boolean): void {
+    if (!this.musicBus || !this.ctx) return;
+    const level = this.musicBus.gain;
     const now = this.ctx.currentTime;
+    this.hold(level, now);
+    level.linearRampToValueAtTime(active ? 0.4 : 1, now + (active ? 0.075 : 0.3));
+  }
+
+  public stopVoice(): void {
+    this.voiceLoad?.abort();
+    this.voiceLoad = null;
+    const current = this.voice;
+    if (!current) return;
+    this.voice = null;
+    current.node.onended = null;
+    current.node.stop();
+    current.node.disconnect();
+    current.gain.disconnect();
+    this.duckMusic(false);
+  }
+
+  /** A new cue supersedes the previous cue and its optional follow-up, even mid-decode. */
+  public async playVoice(id: VoiceClipId, followedBy?: VoiceClipId): Promise<boolean> {
+    this.stopVoice();
+    if (this.hidden || !this.settings.voiceEnabled || !this.settings.voiceVolume) return false;
+    const request = new AbortController();
+    this.voiceLoad = request;
+    try {
+      const ctx = this.ensureContext();
+      const path = voicePaths.get(id);
+      if (!ctx || !path) return false;
+      let buffer = this.voiceBuffers.get(id);
+      if (!buffer) {
+        const response = await fetch(path, { signal: request.signal });
+        if (!response.ok) throw new Error('Missing voice clip');
+        const data = await response.arrayBuffer();
+        if (request.signal.aborted) return false;
+        buffer = await ctx.decodeAudioData(data);
+        if (request.signal.aborted) return false;
+      }
+      this.voiceBuffers.delete(id);
+      this.voiceBuffers.set(id, buffer);
+      if (this.voiceBuffers.size > 12) this.voiceBuffers.delete(this.voiceBuffers.keys().next().value!);
+      const node = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      node.buffer = buffer;
+      gain.gain.value = this.settings.voiceVolume;
+      node.connect(gain);
+      gain.connect(ctx.destination);
+      node.onended = () => {
+        if (this.voice?.node !== node) return;
+        this.voice = null;
+        node.disconnect();
+        gain.disconnect();
+        this.duckMusic(false);
+        if (followedBy) void this.playVoice(followedBy);
+      };
+      node.start();
+      this.voice = { node, gain };
+      this.duckMusic(true);
+      return true;
+    } catch {
+      // Packs are optional, including on first run and in development before generation.
+      if (!request.signal.aborted && followedBy) return this.playVoice(followedBy);
+      return false;
+    } finally {
+      if (this.voiceLoad === request) this.voiceLoad = null;
+    }
+  }
+
+  private retire(fade: number): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    // Shorten an overlapping crossfade without introducing a hard cut.
+    if (this.outgoing) {
+      const { gain, node, end } = this.outgoing;
+      if (end > now + 0.035) {
+        this.hold(gain.gain, now);
+        gain.gain.linearRampToValueAtTime(0, now + 0.035);
+        node.stop(now + 0.035);
+      }
+      this.outgoing = null;
+    }
+    const current = this.bgm;
+    if (!current) return;
     const { mode, node, gain, started } = current;
     if (this.desiredBgmMode === mode || (this.desiredBgmMode && this.desiredBgmMode !== 'title' && mode === 'campus')) {
       this.offsets.set(mode, now - started);
@@ -165,15 +284,17 @@ class AudioEngine {
     this.bgm = null;
     this.hold(gain.gain, now);
     gain.gain.linearRampToValueAtTime(0, now + fade);
-    this.outgoing = node;
+    this.outgoing = { node, gain, end: now + fade };
     node.stop(now + fade);
   }
 
-  private syncMusic(): void {
+  private syncMusic(restoreContext = false): void {
     const mode = this.desiredBgmMode;
     if (!mode || !this.settings.bgmEnabled || this.hidden || this.settings.bgmVolume <= 0) {
       this.cancelLoad();
-      this.retire(0);
+      this.retire(0.035);
+      // Resume even with BGM disabled, so sound effects still work on iOS.
+      if (restoreContext && this.ctx) this.ensureContext();
       return;
     }
     const ctx = this.ensureContext();
@@ -193,19 +314,26 @@ class AudioEngine {
 
   private async loadMusic(ctx: AudioContext, mode: BgmMode, request: AbortController): Promise<void> {
     try {
-      const response = await fetch(`./assets/music/${mode}.mp3`, { signal: request.signal });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = await response.arrayBuffer();
-      if (request.signal.aborted) return;
-      const buffer = await ctx.decodeAudioData(data);
-      // decodeAudioData cannot itself be aborted. An older decode must never win.
-      if (request.signal.aborted) return;
+      let buffer = this.musicBuffers.get(mode);
+      if (!buffer) {
+        const response = await fetch(`./assets/music/${mode}.mp3`, { signal: request.signal });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.arrayBuffer();
+        if (request.signal.aborted) return;
+        buffer = await ctx.decodeAudioData(data);
+        // decodeAudioData cannot itself be aborted. An older decode must never win.
+        if (request.signal.aborted) return;
+      }
+      // Keep recently used tracks hot without retaining the whole decoded score.
+      this.musicBuffers.delete(mode);
+      this.musicBuffers.set(mode, buffer);
+      if (this.musicBuffers.size > 3) this.musicBuffers.delete(this.musicBuffers.keys().next().value!);
       const node = ctx.createBufferSource();
       node.buffer = buffer;
       node.loop = true;
       const gain = ctx.createGain();
       node.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.musicOutput(ctx));
       const now = ctx.currentTime;
       const offset = (this.offsets.get(mode) ?? 0) % buffer.duration;
       const fade = this.bgm ? 0.85 : 0.32;
@@ -215,7 +343,7 @@ class AudioEngine {
       node.onended = () => {
         node.disconnect();
         gain.disconnect();
-        if (this.outgoing === node) this.outgoing = null;
+        if (this.outgoing?.node === node) this.outgoing = null;
       };
       node.start(now, offset);
       this.bgm = { mode, node, gain, started: now - offset };

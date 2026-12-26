@@ -65,12 +65,18 @@ select {
   justify-content: space-between;
   gap: 8px;
   padding: calc(6px + var(--safe-top)) calc(12px + var(--safe-right)) 6px calc(12px + var(--safe-left));
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
   background: linear-gradient(180deg, rgba(15, 41, 66, 0.94), rgba(15, 41, 66, 0.8));
   color: #fff;
   border-bottom: 2px solid rgba(255, 255, 255, 0.2);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
 }
+
+.hud-top::-webkit-scrollbar { display: none; }
+.hud-top > div { flex: none; flex-wrap: nowrap; }
 
 .hud-pill {
   display: inline-flex;
@@ -699,7 +705,7 @@ select {
   min-width: 0;
 }
 
-@media (max-width: 780px) {
+@media (max-width: 1119px) {
   .ticker-box { display: none; }
 }
 
@@ -742,9 +748,6 @@ select {
     font-size: 11px;
     white-space: nowrap;
     flex-shrink: 0;
-  }
-  .hud-bottom .ticker-box {
-    display: none;
   }
   .campus-zoom-controls {
     bottom: calc(44px + var(--safe-bottom));

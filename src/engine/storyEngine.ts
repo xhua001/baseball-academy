@@ -18,9 +18,9 @@ import {
 import { grantPlayerExp } from './progressionEngine';
 
 /**
- * Convert academic (year, month) where September is month 0 of a year into linear index 0..35.
+ * Convert academic (year, month) where September is month 0 of a year into a zero-based linear index.
  */
-export function getAcademicMonthIndex(year: 1 | 2 | 3, month: number): number {
+export function getAcademicMonthIndex(year: number, month: number): number {
   const offsetInYear = month >= 9 ? month - 9 : month + 3;
   return (year - 1) * 12 + offsetInYear;
 }
@@ -309,7 +309,7 @@ export function getStoryProgressSummary(state: GameState): {
   return {
     completedCount: completed.size,
     totalCount: STORY_NODES.length,
-    currentActTitle: STORY_ACT_NAMES[state.year] ?? STORY_ACT_NAMES[3],
+    currentActTitle: state.year > 3 ? '百年王朝' : STORY_ACT_NAMES[state.year as 1 | 2 | 3],
     nextNode,
   };
 }

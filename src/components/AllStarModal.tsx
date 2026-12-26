@@ -1,3 +1,4 @@
+import { getCoachTalentBonuses } from '../engine/coachTalentEngine';
 import { RivalBadge } from './RivalBadge';
 import { useEffect, useRef, useState } from 'react';
 import { DERBY_PITCHES, HOME_ID, MVP_SCORE } from '../data/leagueRankings';
@@ -5,7 +6,7 @@ import { RIVAL_CHARACTERS } from '../data/storyline';
 import { getHeroineActivePerks } from '../engine/romanceEngine';
 import type { GameState } from '../engine/types';
 import {
-  academicYear, CAMP_DRILLS, canRunRivalJointCamp, isAllStarWeekendReady, performRivalJointCamp,
+  academicYear, CAMP_DRILLS, jointCampsUsed, canRunRivalJointCamp, isAllStarWeekendReady, performRivalJointCamp,
   resolveAllStarDerby, scoreDerbyPitch,
 } from '../engine/v4GameplayEngine';
 import {
@@ -24,6 +25,7 @@ function Rankings({ state, onChange }: GameProps) {
   const { rankings, duoBonds } = state.v4Gameplay;
   const home = rankings.findIndex(row => row.id === HOME_ID);
   const available = canRunRivalJointCamp(state);
+  const { jointCampExpMultiplier, jointCampMax } = getCoachTalentBonuses(state);
   const perk = getHeroineActivePerks(state, 'lu_zhaoning');
   const drill = CAMP_DRILLS[rival.id];
   return <div className="league-grid">
@@ -34,7 +36,7 @@ function Rankings({ state, onChange }: GameProps) {
         <tbody>{rankings.map((row, i) => {
           if (!expanded && i >= 10 && Math.abs(i - home) > 2) return null;
           return <tr key={row.id} className={row.id === HOME_ID ? 'home' : ''}>
-            <td>{i + 1}</td><td>{row.name}</td><td>{row.region}</td><td>{row.points}</td>
+            <td>{i + 1}</td><td>{row.name} <RivalBadge school={row.id} /></td><td>{row.region}</td><td>{row.points}</td>
           </tr>;
         })}</tbody>
       </table>
@@ -44,7 +46,7 @@ function Rankings({ state, onChange }: GameProps) {
     </section>
     <section className="league-camp">
       <h3>宿敌联合合宿</h3>
-      <p>每学年一次，9 月刷新。全员经验 +{100 + perk.percent}，陆昭宁羁绊 +1、心动 +12。</p>
+      <p>本学年已合宿 {jointCampsUsed(state)}/{jointCampMax} 次，9 月刷新。全员经验 +{(100 + perk.percent) * jointCampExpMultiplier}，陆昭宁羁绊 +1、心动 +12。</p>
       <div className="league-rivals">
         {RIVAL_CHARACTERS.map(r => <button key={r.id} aria-pressed={r.id === rival.id} onClick={() => selectRival(r)}>
           <b>{r.name} · {duoBonds[r.id] ?? 0}/100</b><RivalBadge mode="camp" />

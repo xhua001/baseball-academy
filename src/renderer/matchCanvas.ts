@@ -272,7 +272,7 @@ function drawPlay(c: Ctx, w: number, h: number, match: MatchState, elapsed: numb
   c.restore();
 }
 
-export function renderMatchDiamond(ctx: Ctx, w: number, h: number, match: MatchState, timeSec: number): void {
+export function renderMatchDiamond(ctx: Ctx, w: number, h: number, match: MatchState, timeSec: number, reducedMotion = false): void {
   drawPark(ctx, w, h);
   const sx = w / FIELD_W, sy = h / FIELD_H;
   const size = Math.min(sx, sy);
@@ -284,7 +284,7 @@ export function renderMatchDiamond(ctx: Ctx, w: number, h: number, match: MatchS
   const elapsed = (Date.now() - match.lastPlayAnim.timestamp) / 1000;
   const progress = Math.max(0, Math.min(1, elapsed / .62));
   const hit = match.lastPlayAnim.type === 'hit' || match.lastPlayAnim.type === 'hr';
-  const action = !match.pausedForClutch && !match.finished && match.lastPlayAnim.type !== 'idle';
+  const action = !reducedMotion && !match.pausedForClutch && !match.finished && match.lastPlayAnim.type !== 'idle';
 
   ctx.save();
   ctx.lineJoin = 'round';
@@ -298,7 +298,7 @@ export function renderMatchDiamond(ctx: Ctx, w: number, h: number, match: MatchS
     ctx.restore();
   });
   FIELDERS.forEach(([x, y], i) => {
-    const idle = (1 + Math.sin(timeSec * 2 + i)) * .09;
+    const idle = reducedMotion ? 0 : (1 + Math.sin(timeSec * 2 + i)) * .09;
     drawChibi(ctx, x*sx, y*sy, size * (.65 + (y - 180) / 620), 'fielder', defense, defenseShirt, idle, x > 400);
   });
   BASES.forEach(([x, y], i) => {
@@ -308,7 +308,7 @@ export function renderMatchDiamond(ctx: Ctx, w: number, h: number, match: MatchS
   drawChibi(ctx, 400*sx, 342*sy, size*1.06, 'pitcher', defense, defenseShirt, action ? progress : 0);
   drawChibi(ctx, 372*sx, 446*sy, size*1.12, 'batter', attack, attackShirt, action && hit ? Math.sin(progress*Math.PI) : 0);
   drawChibi(ctx, 404*sx, 486*sy, size*1.08, 'catcher', defense, defenseShirt, 0);
-  drawPlay(ctx, w, h, match, elapsed, size);
+  if (!reducedMotion) drawPlay(ctx, w, h, match, elapsed, size);
   if (match.lastPlayAnim.label) {
     const font = Math.max(12, Math.min(20, 16 * size));
     ctx.font = `900 ${font}px "Microsoft YaHei", sans-serif`;

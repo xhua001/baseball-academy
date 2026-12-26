@@ -1,3 +1,4 @@
+import { getCoachTalentBonuses } from './coachTalentEngine';
 import { GameState, Player, PlayerStats, Rarity } from './types';
 import { CONSUMABLE_MAP } from '../data/consumables';
 import { TRAITS } from '../data/traits';
@@ -15,12 +16,17 @@ export function getGrowthPointsForRarity(rarity: Rarity): number {
   return 3;
 }
 
-export function getStatCapsForPlayer(player: Player): { statCap: number; velCap: number } {
+// Respeccing a cap bonus stops further growth above the lower cap without erasing training.
+export function growStat(value: number, amount: number, cap: number) {
+  return Math.max(value, Math.min(cap, value + amount));
+}
+
+export function getStatCapsForPlayer(player: Player, state?: GameState): { statCap: number; velCap: number } {
   const isSSR = player.rarity === 'SSR' || player.isEasterEggSSR;
-  const bonus = player.statCapBonus ?? 0;
+  const bonus = (player.statCapBonus ?? 0) + (state ? getCoachTalentBonuses(state).statCapBonus : 0);
   return {
-    statCap: (isSSR ? 110 : 99) + bonus,
-    velCap: (player.isEasterEggSSR ? 168 : isSSR ? 165 : 160) + Math.min(3, Math.floor(bonus / 2)),
+    statCap: (player.isEasterEggSSR ? 115 : isSSR ? 110 : 99) + bonus,
+    velCap: Math.min(168, (player.isEasterEggSSR ? 168 : isSSR ? 165 : 160) + Math.min(4, Math.floor(bonus / 2))),
   };
 }
 
@@ -59,7 +65,8 @@ export function grantPlayerExp(
 
 export function allocateGrowthPoint(
   player: Player,
-  statKey: keyof PlayerStats
+  statKey: keyof PlayerStats,
+  state?: GameState
 ): { ok: boolean; error?: string } {
   const cost = statKey === 'velocity' ? 2 : 1;
   if (player.growthPoints < cost) {
@@ -68,17 +75,17 @@ export function allocateGrowthPoint(
       error: statKey === 'velocity' ? '提升球速需消耗 2 点成长点！' : '待分配成长点不足！',
     };
   }
-  const { statCap, velCap } = getStatCapsForPlayer(player);
+  const { statCap, velCap } = getStatCapsForPlayer(player, state);
   const cap = statKey === 'velocity' ? velCap : statKey === 'study' ? 100 : statCap;
   if (player.stats[statKey] >= cap) {
     return { ok: false, error: '该属性已达到当前品质上限！' };
   }
-  player.stats[statKey] = Math.min(cap, player.stats[statKey] + 1);
+  player.stats[statKey] = growStat(player.stats[statKey], 1, cap);
   player.growthPoints -= cost;
   return { ok: true };
 }
 
-export function autoAllocateGrowthPoints(player: Player): number {
+export function autoAllocateGrowthPoints(player: Player, state?: GameState): number {
   let spent = 0;
   let safety = 0;
   while (player.growthPoints > 0 && safety < 200) {
@@ -103,7 +110,7 @@ export function autoAllocateGrowthPoints(player: Player): number {
 
     let allocated = false;
     for (const key of priority) {
-      const res = allocateGrowthPoint(player, key);
+      const res = allocateGrowthPoint(player, key, state);
       if (res.ok) {
         spent += key === 'velocity' ? 2 : 1;
         allocated = true;
@@ -172,24 +179,24 @@ export function useConsumableOnPlayer(
   if (def.upgradeRarityFrom && def.upgradeRarityTo) {
     player.rarity = def.upgradeRarityTo;
     const bonus = def.upgradeRarityTo === 'SSR' ? 5 : 3;
-    const { statCap, velCap } = getStatCapsForPlayer(player);
-    player.stats.power = Math.min(statCap, player.stats.power + bonus);
-    player.stats.contact = Math.min(statCap, player.stats.contact + bonus);
-    player.stats.speed = Math.min(statCap, player.stats.speed + bonus);
-    player.stats.defense = Math.min(statCap, player.stats.defense + bonus);
-    player.stats.arm = Math.min(statCap, player.stats.arm + bonus);
-    player.stats.control = Math.min(statCap, player.stats.control + bonus);
-    player.stats.breaking = Math.min(statCap, player.stats.breaking + bonus);
-    player.stats.stamina = Math.min(statCap, player.stats.stamina + bonus);
+    const { statCap, velCap } = getStatCapsForPlayer(player, state);
+    player.stats.power = growStat(player.stats.power, bonus, statCap);
+    player.stats.contact = growStat(player.stats.contact, bonus, statCap);
+    player.stats.speed = growStat(player.stats.speed, bonus, statCap);
+    player.stats.defense = growStat(player.stats.defense, bonus, statCap);
+    player.stats.arm = growStat(player.stats.arm, bonus, statCap);
+    player.stats.control = growStat(player.stats.control, bonus, statCap);
+    player.stats.breaking = growStat(player.stats.breaking, bonus, statCap);
+    player.stats.stamina = growStat(player.stats.stamina, bonus, statCap);
     if (player.position === 'P' || player.isTwoWay) {
-      player.stats.velocity = Math.min(velCap, player.stats.velocity + 2);
+      player.stats.velocity = growStat(player.stats.velocity, 2, velCap);
     }
     parts.push(
       `品质晋升为 ${def.upgradeRarityTo}（升级成长点 +${getGrowthPointsForRarity(def.upgradeRarityTo)}/级，全核心属性 +${bonus}）`
     );
   }
 
-  const { statCap, velCap } = getStatCapsForPlayer(player);
+  const { statCap, velCap } = getStatCapsForPlayer(player, state);
 
   // 2. Stat Boosts
   if (def.statBoost) {
@@ -197,7 +204,7 @@ export function useConsumableOnPlayer(
       const key = k as keyof PlayerStats;
       if (typeof v === 'number') {
         const cap = key === 'velocity' ? velCap : key === 'study' ? 100 : statCap;
-        player.stats[key] = Math.min(cap, player.stats[key] + v);
+        player.stats[key] = growStat(player.stats[key], v, cap);
       }
     }
     parts.push('属性提升');
@@ -212,12 +219,12 @@ export function useConsumableOnPlayer(
   // 4. Trait Grant (with automatic ★1->★5 star stacking!)
   if (def.grantTraitId) {
     const alreadyHad = player.traits.includes(def.grantTraitId);
-    const res = learnOrUpgradeTraitStar(player, def.grantTraitId);
+    const res = learnOrUpgradeTraitStar(player, def.grantTraitId, state);
     if (alreadyHad && def.statBoost) {
       const primaryKey = Object.keys(def.statBoost)[0] as keyof PlayerStats | undefined;
       if (primaryKey) {
         const cap = primaryKey === 'velocity' ? velCap : primaryKey === 'study' ? 100 : statCap;
-        player.stats[primaryKey] = Math.min(cap, player.stats[primaryKey] + 1);
+        player.stats[primaryKey] = growStat(player.stats[primaryKey], 1, cap);
       }
       grantPlayerExp(player, 50);
     }

@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { audioEngine } from '../engine/audioEngine';
 import { AWARDS, AWARD_IDS, evaluateAnnualAwards, isGrandSlam, isHomeAward } from '../engine/awardsEngine';
 import { RIVAL_CHARACTER_MAP } from '../data/storyline';
 import type { GameState, Player } from '../engine/types';
@@ -22,7 +24,16 @@ const speeches = {
   r04_mikage: '战术本上还空着一页。下一个对手会怎么出招呢？',
 };
 
-export function AnnualAwardsModal({ state, onClaim }: { state: GameState; onClaim: () => void }) {
+export function AnnualAwardsModal({ state, onClaim, canDefer, onDefer }: {
+  state: GameState;
+  onClaim: () => void;
+  canDefer: boolean;
+  onDefer: (openCup: boolean) => void;
+}) {
+  useEffect(() => {
+    void audioEngine.playVoice('award_ceremony');
+    return () => audioEngine.stopVoice();
+  }, []);
   const records = evaluateAnnualAwards(state);
   const won = records.filter(isHomeAward);
   return <div className="modal-backdrop honors-backdrop">
@@ -32,6 +43,12 @@ export function AnnualAwardsModal({ state, onClaim }: { state: GameState; onClai
         <b>第 {state.year} 届 · 八月颁奖典礼</b>
       </header>
       <div className="modal-body">
+        {state.year === 3 && <p>
+          {state.u18WorldCupWon ? '🏆 U18 世界冠军' : <>
+            U18 世界大赛尚未夺冠，领奖后将毕业，可能错过隐藏合照。
+            <button className="btn btn-sm" onClick={() => onDefer(true)}>前往 U18 世界大赛</button>
+          </>}
+        </p>}
         {records.map((a, i) => {
           const rival = a.rivalId && RIVAL_CHARACTER_MAP[a.rivalId];
           const player = state.roster.find(p => p.id === a.playerId);
@@ -47,12 +64,13 @@ export function AnnualAwardsModal({ state, onClaim }: { state: GameState; onClai
             <div>{rival ? <>
               <strong className="honors-rival">⚔️ 一生之敌 · 不可挖角</strong>
               <small>「{speeches[rival.id]}」</small>
-            </> : !a.vacant && <span>{AWARDS[a.id].perk}</span>}</div>
+            </> : isHomeAward(a) && <span>{AWARDS[a.id].perk}</span>}</div>
           </article>;
         })}
       </div>
       <footer>
         <b>本校 {won.length} 项 · 奖金 ¥{won.reduce((n, a) => n + AWARDS[a.id].cash, 0)} · 声望 +{won.reduce((n, a) => n + AWARDS[a.id].reputation, 0)}</b>
+        {canDefer && <button className="btn" onClick={() => onDefer(false)}>暂缓领奖 · 返回备战大赛</button>}
         <button className="btn" onClick={onClaim}>{state.year === 3 ? '领奖并参加毕业典礼' : '领奖并迈入新学年'}</button>
       </footer>
     </section>

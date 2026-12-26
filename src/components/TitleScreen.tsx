@@ -9,6 +9,7 @@ import { getHonorWall, totalHonors } from '../engine/honorWallStore';
 interface Props {
   saveSlots: SaveSlotMeta[];
   ngPlus: NewGamePlusData;
+  reducedMotion?: boolean;
   onStartNew: () => void;
   onLoadSlot: (slotId: SaveSlotId) => void;
 }
@@ -16,6 +17,7 @@ interface Props {
 export const TitleScreen: React.FC<Props> = ({
   saveSlots,
   ngPlus,
+  reducedMotion,
   onStartNew,
   onLoadSlot,
 }) => {
@@ -89,7 +91,7 @@ export const TitleScreen: React.FC<Props> = ({
                     </div>
                     {slot.exists ? (
                       <div style={{ fontSize: 12, color: '#475569' }}>
-                        {slot.schoolName} · 高{slot.year}年 {slot.month}月 · 主角：{slot.protagonistName}
+                        {slot.schoolName} · 第{slot.year}学年 {slot.month}月 · 主角：{slot.protagonistName}
                       </div>
                     ) : (
                       <div style={{ fontSize: 12, color: '#94a3b8' }}>空存档</div>
@@ -145,7 +147,7 @@ export const TitleScreen: React.FC<Props> = ({
           </div>
         </div>
       )}
-      {showGallery && <MemorialGalleryModal onClose={() => setShowGallery(false)} />}
+      {showGallery && <MemorialGalleryModal reduced={reducedMotion} onClose={() => setShowGallery(false)} />}
       {showWall && <HonorWallModal inherited={ngPlus.heirloomEquipmentIds} onClose={() => setShowWall(false)} />}
     </div>
   );

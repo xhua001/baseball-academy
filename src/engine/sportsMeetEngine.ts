@@ -1,22 +1,22 @@
 import { GameState, SportsMeetResult } from './types';
 import { getEffectiveStats } from './protagonist';
 import { addManagerAffection, getManagerPassiveBonuses } from './managerEngine';
-import { getStatCapsForPlayer } from './progressionEngine';
+import { getStatCapsForPlayer, growStat } from './progressionEngine';
 
 export function runAprilSportsMeet(state: GameState): SportsMeetResult {
   const bonuses = getManagerPassiveBonuses(state);
   const roster = state.roster;
 
   const avgSpeed =
-    roster.reduce((s, p) => s + getEffectiveStats(p).speed, 0) / Math.max(1, roster.length);
+    roster.reduce((s, p) => s + getEffectiveStats(p, state.equipmentStars, state).speed, 0) / Math.max(1, roster.length);
   const avgStamina =
-    roster.reduce((s, p) => s + getEffectiveStats(p).stamina, 0) / Math.max(1, roster.length);
+    roster.reduce((s, p) => s + getEffectiveStats(p, state.equipmentStars, state).stamina, 0) / Math.max(1, roster.length);
   const avgArm =
-    roster.reduce((s, p) => s + getEffectiveStats(p).arm, 0) / Math.max(1, roster.length);
+    roster.reduce((s, p) => s + getEffectiveStats(p, state.equipmentStars, state).arm, 0) / Math.max(1, roster.length);
 
   // Threshold scales lightly by year
-  const threshold1 = 52 + (state.year - 1) * 8;
-  const threshold2 = 42 + (state.year - 1) * 6;
+  const threshold1 = 52 + (Math.min(state.year, 3) - 1) * 8;
+  const threshold2 = 42 + (Math.min(state.year, 3) - 1) * 6;
 
   const relayScore = avgSpeed * 0.7 + avgStamina * 0.3 + Math.random() * 14;
   const baseRunScore = avgSpeed * 0.85 + Math.random() * 14;
@@ -48,9 +48,9 @@ export function runAprilSportsMeet(state: GameState): SportsMeetResult {
   // Boost players' speed & stamina
   const statGain = totalRank === 1 ? 3 : 2;
   for (const p of state.roster) {
-    const { statCap: cap } = getStatCapsForPlayer(p);
-    p.stats.speed = Math.min(cap, p.stats.speed + statGain);
-    p.stats.stamina = Math.min(cap, p.stats.stamina + statGain);
+    const { statCap: cap } = getStatCapsForPlayer(p, state);
+    p.stats.speed = growStat(p.stats.speed, statGain, cap);
+    p.stats.stamina = growStat(p.stats.stamina, statGain, cap);
     p.morale = Math.min(100, p.morale + 10);
   }
 
@@ -65,15 +65,15 @@ export function runAprilSportsMeet(state: GameState): SportsMeetResult {
     state.trophies.push({
       year: state.year,
       tournament: '校运会',
-      title: `高${state.year}年 4月校运会团体冠军`,
+      title: `第${state.year}学年 4月校运会团体冠军`,
     });
   }
 
   const mvp = [...roster].sort(
     (a, b) =>
-      getEffectiveStats(b).speed +
-      getEffectiveStats(b).arm -
-      (getEffectiveStats(a).speed + getEffectiveStats(a).arm)
+      getEffectiveStats(b, state.equipmentStars, state).speed +
+      getEffectiveStats(b, state.equipmentStars, state).arm -
+      (getEffectiveStats(a, state.equipmentStars, state).speed + getEffectiveStats(a, state.equipmentStars, state).arm)
   )[0];
 
   return {

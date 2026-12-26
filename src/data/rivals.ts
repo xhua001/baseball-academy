@@ -382,7 +382,7 @@ export const RIVAL_MAP: Record<string, RivalSchoolDef> = Object.fromEntries(
 );
 
 const SLUGGER_SURNAMES = ['陈', '张', '王', '刘', '赵', '周', '吴', '徐', '朱', '秦', '韩', '郭'];
-const SLUGGER_GIVEN = ['振华', '志强', '天宇', '浩天', '建安', '威武', '刚毅', '鸿涛', '宏远', '烈阳', '峻熙', '长风'];
+const SLUGGER_GIVEN = ['振华', '志强', '天宇', '浩天', '建安', '威武', '刚毅', '鸿涛', '宏远', '峻熙', '长风'];
 const SPEED_SURNAMES = ['林', '陆', '苏', '顾', '沈', '叶', '程', '宋', '谢', '许', '唐', '高'];
 const SPEED_GIVEN = ['明轩', '致远', '子昂', '云帆', '逸飞', '清风', '星河', '俊杰', '景行', '凌志', '启明', '思齐'];
 

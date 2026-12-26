@@ -1,4 +1,4 @@
-import { Player, TrainingPointType } from './types';
+import { GameState, Player, TrainingPointType } from './types';
 import { getEffectiveStats } from './protagonist';
 
 export type TrainingPriority = 'primary' | 'secondary' | 'warning' | 'normal';
@@ -18,9 +18,11 @@ const makeNormal = (type: TrainingPointType): TrainingAdvice => ({
 });
 
 export function getTrainingRecommendations(
-  player: Player
+  player: Player,
+  equipmentStars?: GameState['equipmentStars'],
+  state?: GameState
 ): Record<TrainingPointType, TrainingAdvice> {
-  const eff = getEffectiveStats(player);
+  const eff = getEffectiveStats(player, equipmentStars, state);
   const traits = new Set(player.traits);
 
   const map: Record<TrainingPointType, TrainingAdvice> = {
@@ -166,8 +168,12 @@ export function getTrainingRecommendations(
   return map;
 }
 
-export function getRecommendedTraits(player: Player): Record<string, string> {
-  const eff = getEffectiveStats(player);
+export function getRecommendedTraits(
+  player: Player,
+  equipmentStars?: GameState['equipmentStars'],
+  state?: GameState
+): Record<string, string> {
+  const eff = getEffectiveStats(player, equipmentStars, state);
   const owned = new Set(player.traits);
   const rec: Record<string, string> = {};
 

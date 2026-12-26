@@ -1,3 +1,4 @@
+import { getShopCost } from '../engine/coachTalentEngine';
 import { useState } from 'react';
 import { EQUIPMENT_MAP, EQUIPMENTS } from '../data/traits';
 import type { EquipmentDef, GameState, Player, PlayerStats } from '../engine/types';
@@ -26,7 +27,7 @@ interface Props {
 
 export function EquipmentPanel({ state, player, onUpdate, onNotify }: Props) {
   const [selected, setSelected] = useState(0);
-  const current = getEffectiveStats(player, state.equipmentStars);
+  const current = getEffectiveStats(player, state.equipmentStars, state);
   const position = player.assignedPosition ?? player.position;
   const slot = slots[selected];
   const worn = slots.map((key, i) => {
@@ -57,7 +58,7 @@ export function EquipmentPanel({ state, player, onUpdate, onNotify }: Props) {
         <PlayerAvatar appearance={player.appearance} position={position} portraitId={player.portraitId}
           edition={player.portraitEdition} name="" isSSR={player.isEasterEggSSR} size={56} />
         <strong>{player.name} · {position}({getPlayerAptitudeForPosition(player, position)})<br/>
-          综合 {getPlayerOverall(player, state.equipmentStars)} · 已穿 {player.equipmentIds.length}/8</strong>
+          综合 {getPlayerOverall(player, state.equipmentStars, state)} · 已穿 {player.equipmentIds.length}/8</strong>
       </div>
       <div className="gear-slots">{slots.slice(0, 3).map(renderSlot)}</div>
       <div className="gear-slots">{slots.slice(3).map((s, i) => renderSlot(s, i + 3))}</div>
@@ -79,8 +80,9 @@ export function EquipmentPanel({ state, player, onUpdate, onNotify }: Props) {
         const stars = getEquipmentStars(state, eq.id) || 1;
         const cost = equipmentUpgradeCost(state, stars);
         const locked = equipmentLock(state, eq);
+        const price = getShopCost(state, eq.cost);
         const next = equipped ? player.equipmentIds.filter(id => id !== eq.id) : previewLoadout(player, eq, replace);
-        const preview = getEffectiveStats({ ...player, equipmentIds: next ?? player.equipmentIds }, state.equipmentStars);
+        const preview = getEffectiveStats({ ...player, equipmentIds: next ?? player.equipmentIds }, state.equipmentStars, state);
         const changes = (Object.keys(statLabels) as (keyof PlayerStats)[]).filter(k => current[k] !== preview[k]);
         const use = (source?: 'borrow' | 'buy', from?: string) => {
           const result = equipItem(state, player.id, eq.id, { replace, source, from });
@@ -92,7 +94,7 @@ export function EquipmentPanel({ state, player, onUpdate, onNotify }: Props) {
         };
         return <article className={'gear-card gear-' + eq.rarity} key={eq.id}>
           <header><strong>{locked && !total ? '🔒 ' : ''}{eq.rarity} · {eq.name} ★{stars}</strong>
-            <b>{eq.cost ? '¥' + eq.cost : '唯一传家宝'}</b></header>
+            <b>{eq.cost ? '¥' + price : '唯一传家宝'}</b></header>
           <div>{eq.legendarySkill && <strong>🌟 {eq.legendarySkill} · </strong>}{eq.description}</div>
           {stars === 5 && <strong>✨ {getEquipmentMaxStarPerk(eq.id).label}</strong>}
           {locked && !!eq.cost && <div>🔒 购入条件 · {locked}</div>}
@@ -101,14 +103,14 @@ export function EquipmentPanel({ state, player, onUpdate, onNotify }: Props) {
           <div className="gear-changes">{equipped && '卸下 '}
             {changes.length === 0 && '属性不变'}
             {changes.map(k => <b key={k} style={{ color: preview[k] > current[k] ? '#047857' : '#b91c1c' }}>
-              {preview[k] > current[k] ? '+' : ''}{preview[k] - current[k]} {statLabels[k]}</b>)}
+              {preview[k] > current[k] ? '+' : ''}{Math.round((preview[k] - current[k]) * 100) / 100} {statLabels[k]}</b>)}
           </div>
           <div className="gear-actions">
             {equipped && <button className="btn btn-light btn-sm" onClick={() => unload(eq.id)}>卸下</button>}
             {!equipped && idle > 0 && <button className="btn btn-green btn-sm" onClick={() => use()}>从仓库装备</button>}
-            {!locked && <button className="btn btn-primary btn-sm" disabled={state.funds < eq.cost}
+            {!locked && <button className="btn btn-primary btn-sm" disabled={state.funds < price}
               onClick={() => equipped || idle ? notify(buyEquipment(state, eq.id)) : use('buy')}>
-              {equipped || idle ? '再买 1 件入库' : total ? '再买 1 件给 TA' : '购买并装备'} ¥{eq.cost}
+              {equipped || idle ? '再买 1 件入库' : total ? '再买 1 件给 TA' : '购买并装备'} ¥{price}
             </button>}
             {!equipped && !idle && owners.map(p => <button key={p.id} className="btn btn-light btn-sm"
               onClick={() => use('borrow', p.id)}>从队友借调 · {p.name}</button>)}

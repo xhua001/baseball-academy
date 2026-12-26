@@ -33,7 +33,7 @@ export const LEADER_PERKS: Record<HeroineId, string> = {
   xiaoxia: '温泉回血 +25%，耗尽体力也能带回 75% 战利品',
   zhiqiu: '地形体力消耗 −25%，走完全程额外增加 8% 探索度',
   shuyao: '沿途资金与赞助商满意度 +45%',
-  wen_zhixia: '声望 +40%，大成功或首次制霸登上探险特刊',
+  wen_zhixia: '领队声望随羁绊 +20%～50%，走完全程或首次制霸登上探险特刊',
   lu_zhaoning: '更容易从宝箱里发现稀有装备与锻造石',
 };
 

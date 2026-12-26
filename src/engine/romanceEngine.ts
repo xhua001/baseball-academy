@@ -1,3 +1,4 @@
+import { getCoachTalentBonuses } from './coachTalentEngine';
 import { CHAPTERS, GIFTS, HEROINES, HEROINE_IDS, LOCATIONS } from '../data/heroinesV4';
 import { recordNewspaperIssue } from './newspaperEngine';
 import type {
@@ -25,6 +26,15 @@ function progress(route: HeroineRomanceState, bond: number, heartbeat: number): 
   };
 }
 
+// Bond is an integer perk index. Accumulate hundredths instead of rounding +35% away.
+function weekendProgress(state: GameState, route: HeroineRomanceState, gain: number) {
+  const multiplier = getCoachTalentBonuses(state).romanceMultiplier;
+  const bond = (route.bondProgress ?? 0) + Math.round(multiplier * 100);
+  const next = progress(route, Math.floor(bond / 100), Math.round(gain * multiplier));
+  if (bond % 100 || route.bondProgress) next.bondProgress = next.bondLevel === 5 ? 0 : bond % 100;
+  return next;
+}
+
 export function createInitialRomanceState(): RomanceState {
   return Object.fromEntries(HEROINE_IDS.map((id): [HeroineId, HeroineRomanceState] => [id, {
     bondLevel: 0, heartbeat: 0, unlockedChapters: [], datesCount: 0, giftedIds: [],
@@ -39,6 +49,7 @@ export function migrateRomanceFromManagers(managers: GameState['managers'], exis
     const manager = legacyManager[id];
     const floor = manager ? managers[manager]?.level ?? 0 : 0;
     const route = progress(routes[id], Math.max(floor, clamp(old?.bondLevel ?? 0, 5)), old?.heartbeat ?? 0);
+    if (old?.bondProgress && route.bondLevel < 5) route.bondProgress = clamp(old.bondProgress, 99);
     route.datesCount = clamp(old?.datesCount ?? 0, Number.MAX_SAFE_INTEGER);
     route.giftedIds = Array.isArray(old?.giftedIds) ? [...old.giftedIds] : [];
     if (Array.isArray(old?.unlockedChapters)) {
@@ -61,6 +72,7 @@ export function initialFreeDateState(year: number, month: number): FreeDateState
 export function refreshMonthlyFreeDateActions(state: GameState): GameState {
   const fresh = initialFreeDateState(state.year, state.month);
   if (state.freeDateState?.lastDateMonthKey === fresh.lastDateMonthKey) return state;
+  fresh.actionsLeftThisMonth = getCoachTalentBonuses(state).monthlyFreeDates;
   return { ...state, freeDateState: { ...fresh, history: state.freeDateState?.history ?? [] } };
 }
 
@@ -88,7 +100,7 @@ function spendWeekend(state: GameState, id: HeroineId, next: HeroineRomanceState
   return {
     ...updateRoute(state, id, next),
     freeDateState: {
-      ...free, actionsLeftThisMonth: 0,
+      ...free, actionsLeftThisMonth: free.actionsLeftThisMonth - 1,
       history: [...free.history, {
         monthKey: free.lastDateMonthKey, heroine: id, ...event,
         gain: next.heartbeat - state.romance[id].heartbeat,
@@ -112,11 +124,11 @@ export function performDateAction(state: GameState, id: HeroineId, location: Dat
 
   const playful = id === 'xiaoxia' || id === 'wen_zhixia';
   const gain = (spot.preferred.includes(id) ? 16 : 10) + (playful === (style === 'play') ? 4 : 0);
-  const next = progress(route, 1, gain);
+  const souvenir = location === 'nanjing_west_shop' && !route.giftedIds.includes('limited_pin');
+  const next = weekendProgress(state, route, gain + (souvenir ? 5 : 0));
   next.datesCount++;
-  if (location === 'nanjing_west_shop' && !route.giftedIds.includes('limited_pin')) {
+  if (souvenir) {
     next.giftedIds = [...route.giftedIds, 'limited_pin'];
-    next.heartbeat = Math.min(100, next.heartbeat + 5);
   }
   return spendWeekend(state, id, next, { location });
 }
@@ -126,7 +138,7 @@ export function giveHeroineGift(state: GameState, id: HeroineId, giftId: string)
   const route = state.romance[id];
   if (!route || !gift || state.graduated || state.freeDateState.actionsLeftThisMonth < 1 ||
       state.funds < gift.cost) return state;
-  const next = progress(route, 1, gift.preferred === id ? 20 : 7);
+  const next = weekendProgress(state, route, gift.preferred === id ? 20 : 7);
   next.giftedIds = [...new Set([...route.giftedIds, giftId])];
   return spendWeekend({ ...state, funds: state.funds - gift.cost }, id, next, { gift: giftId });
 }

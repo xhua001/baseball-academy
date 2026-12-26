@@ -45,19 +45,23 @@ export interface ZoneState {
   activePlayerIds: string[];
   turnsRemaining: Record<string, number>;
   streaks: Record<string, number>;
+  triggerCounts: Record<string, number>;
 }
 
 export function createZone(): ZoneState {
-  return { activePlayerIds: [], turnsRemaining: {}, streaks: {} };
+  return { activePlayerIds: [], turnsRemaining: {}, streaks: {}, triggerCounts: {} };
 }
 
-// A turn is one resolved duel for the player. Zero marks a spent awakening for this match.
+// Previews are read-only. Only a resolved duel can consume an awakening or a turn.
 export function beginDuel(zone: ZoneState, playerId: string, kind: SignatureMove['kind'],
-  crisis: boolean, signature?: SignatureMove) {
+  crisis: boolean, signature?: SignatureMove, highlightBoost = false,
+  { zoneTurns = 3, zoneMaxTriggers = 1 } = {}) {
   const key = kind + ':' + playerId;
-  const prior = zone.turnsRemaining[playerId];
-  const awakened = prior === undefined && (crisis || zone.streaks[key] >= 2);
-  const turns = awakened ? 3 : prior ?? 0;
+  const prior = zone.turnsRemaining[playerId] ?? 0;
+  const used = zone.triggerCounts[playerId] ?? 0;
+  // A highlight shortens the required streak, without manufacturing a crisis on the first pitch.
+  const awakened = !prior && used < zoneMaxTriggers && (crisis || zone.streaks[key] >= (highlightBoost ? 1 : 2));
+  const turns = awakened ? zoneTurns : prior;
   const move = signature?.kind === kind && signature.playerId === playerId ? signature : undefined;
   const bonus = move ? move.powerBonus + (crisis ? move.clutchBonus : 0) : 0;
   return {
@@ -71,6 +75,9 @@ export function finishDuel(zone: ZoneState, duel: ReturnType<typeof beginDuel>, 
   const turnsRemaining = turns ? { ...zone.turnsRemaining, [playerId]: turns - 1 } : zone.turnsRemaining;
   return {
     turnsRemaining,
+    triggerCounts: duel.awakened
+      ? { ...zone.triggerCounts, [playerId]: (zone.triggerCounts[playerId] ?? 0) + 1 }
+      : zone.triggerCounts,
     activePlayerIds: Object.keys(turnsRemaining).filter(id => turnsRemaining[id] > 0),
     streaks: { ...zone.streaks, [key]: success ? (zone.streaks[key] ?? 0) + 1 : 0 },
   };

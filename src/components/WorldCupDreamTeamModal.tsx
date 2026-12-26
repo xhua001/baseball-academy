@@ -44,8 +44,11 @@ export const WorldCupDreamTeamModal: React.FC<Props> = ({
     { round: string; opp: string; score: string; won: boolean; highlight: string }[]
   >([]);
   const roundLockRef = useRef(false);
+  React.useEffect(() => {
+    roundLockRef.current = false;
+  }, [roundIdx, phase]);
 
-  const baseRating = getTeamRating(state.roster, state.equipmentStars);
+  const baseRating = getTeamRating(state.roster, state.equipmentStars, state);
   const bonus = computeDreamTeamBonus(selectedRivals);
   // Randomly pair QF (Australia or Korea) & SF (Cuba or Japan) -> Final (USA) so all 5 nations are reachable!
   const roundOpponents = useMemo(() => {
@@ -65,8 +68,9 @@ export const WorldCupDreamTeamModal: React.FC<Props> = ({
 
   const playNextRound = () => {
     if (roundLockRef.current || phase !== 'tournament') return;
-    roundLockRef.current = true;
     const opp = roundOpponents[roundIdx];
+    if (!opp) return;
+    roundLockRef.current = true;
     const res = simulateU18Round(baseRating, bonus, opp);
     const entry = {
       round: ROUND_LABELS[roundIdx],
@@ -95,6 +99,7 @@ export const WorldCupDreamTeamModal: React.FC<Props> = ({
           state.newsTicker.unshift(
             `🏆🇨🇳 举国欢腾！${state.schoolName}领衔中国梦之队勇夺【U18 世界中学生棒球大赛总冠军】！`
           );
+          state.newsTicker = state.newsTicker.slice(0, 12);
           unlockMemorialCg('cg_u18_champions');
           onUpdateState();
           onNotify('🏆🇨🇳 恭喜夺得 U18 世界中学生棒球总冠军！已解锁纪念 CG！');
@@ -102,7 +107,6 @@ export const WorldCupDreamTeamModal: React.FC<Props> = ({
         setPhase('champion');
       } else {
         setRoundIdx((r) => r + 1);
-        roundLockRef.current = false;
       }
     } else {
       audioEngine.playSfx('click');
@@ -221,7 +225,7 @@ export const WorldCupDreamTeamModal: React.FC<Props> = ({
             </>
           )}
 
-          {phase === 'tournament' && (
+          {phase === 'tournament' && roundOpponents[roundIdx] && (
             <>
               <div
                 style={{
@@ -245,7 +249,7 @@ export const WorldCupDreamTeamModal: React.FC<Props> = ({
                   对手王牌：{roundOpponents[roundIdx].aceName}（{roundOpponents[roundIdx].aceVelocity}km/h） ·{' '}
                   {roundOpponents[roundIdx].style}
                 </div>
-                <button className="btn btn-accent" onClick={playNextRound}>
+                <button className="btn btn-accent" onClick={event => { if (event.detail <= 1) playNextRound(); }}>
                   ⚾ 吹响开赛号角！迎战世界劲旅！
                 </button>
               </div>
@@ -310,7 +314,6 @@ export const WorldCupDreamTeamModal: React.FC<Props> = ({
                 <button
                   className="btn btn-primary"
                   onClick={() => {
-                    roundLockRef.current = false;
                     setRoundIdx(0);
                     setRoundLogs([]);
                     setPhase('draft');

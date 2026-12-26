@@ -32,6 +32,7 @@ export interface AnnualAwardRecord {
   data: string;
   rivalId?: RivalCharacterId;
   vacant?: boolean;
+  leagueRookie?: true;
 }
 
 const emptySeason = (): SeasonStats => ({ hr: 0, hits: 0, strikeouts: 0, gamesPlayed: 0, wins: 0 });
@@ -50,7 +51,7 @@ export function isGrandSlam(player: Pick<Player, 'awards'>) {
 }
 
 export function isAwardsDue(state: GameState) {
-  return state.month === 8 && !state.freePlayMode && !state.graduated &&
+  return state.month === 8 && (!state.freePlayMode || state.dynasty?.enabled) && !state.graduated &&
     !state.awardHistory?.some(a => a.year === state.year);
 }
 
@@ -63,17 +64,17 @@ interface Candidate {
 }
 
 function schoolCandidate(state: GameState, player: Player, championships: number): Candidate {
-  const s = getEffectiveStats(player, state.equipmentStars);
+  const s = getEffectiveStats(player, state.equipmentStars, state);
   const { hr, hits, strikeouts, gamesPlayed, wins } = player.seasonStats ?? emptySeason();
   const grade = getPlayerAptitudeForPosition(player, player.assignedPosition ?? player.position);
   const defense = (s.defense + s.arm + s.speed) * { S: 1.1, A: 1, B: 0.92, C: 0.8 }[grade];
-  const pitcher = player.position === 'P' || (player.isTwoWay && player.isStartingPitcher);
+  const pitcher = player.position === 'P' || (player.isTwoWay && (player.isStartingPitcher || strikeouts > 0));
   const slugger = player.position !== 'P' || player.isTwoWay;
-  const overall = getPlayerOverall(player, state.equipmentStars);
-  const pitching = (s.velocity - 100) * 1.6 + s.control + s.breaking + strikeouts * 3 + wins * 5;
+  const overall = getPlayerOverall(player, state.equipmentStars, state);
+  const pitching = (s.velocity - 100) * 1.6 + s.control + s.breaking + strikeouts * 0.6 + wins * 5;
   const batting = hr * 12 + hits * 3 + s.power + s.contact;
-  const highlights = wins * 6 + (gamesPlayed ? championships * 25 : 0);
-  const contribution = hr * 6 + hits * 2 + strikeouts * 2 + gamesPlayed;
+  const highlights = wins * 6 + championships * 25;
+  const contribution = hr * 6 + hits * 2 + strikeouts * 0.35 + gamesPlayed;
   return {
     playerId: player.id, name: player.name,
     scores: {
@@ -95,7 +96,7 @@ function schoolCandidate(state: GameState, player: Player, championships: number
 
 // Rivals have no playable school season. Use reproducible, year-specific benchmarks.
 function rivalCandidates(year: number): Candidate[] {
-  const y = year - 1;
+  const y = Math.min(year, 3) - 1;
   return RIVAL_CHARACTERS.map(r => {
     const ace = r.code === 'R01';
     const pitcher = ace || r.code === 'R02';
@@ -107,7 +108,7 @@ function rivalCandidates(year: number): Candidate[] {
     return {
       playerId: r.id, name: r.name, rivalId: r.id,
       scores: {
-        cy_young: pitcher ? (ace ? 335 : 329) + y * 32 : undefined,
+        cy_young: pitcher ? (ace ? 360 : 350) + y * 70 : undefined,
         gold_glove: (catcher ? 283 : 225) + y * 23,
         silver_slugger: pitcher ? undefined : (catcher ? 209 : 259) + y * 27,
         mvp: (ace ? 326 : pitcher ? 310 : catcher ? 311 : 322) + y * 36,
@@ -126,7 +127,8 @@ function rivalCandidates(year: number): Candidate[] {
 
 export function evaluateAnnualAwards(state: GameState): AnnualAwardRecord[] {
   const championships = state.trophies.filter(t => t.year === state.year && /国庆|新年|春季|夏季|U18/.test(t.tournament)).length;
-  const candidates = [...state.roster.map(p => schoolCandidate(state, p, championships)), ...rivalCandidates(state.year)];
+  const candidates = state.roster.filter(p => (p.seasonStats?.gamesPlayed ?? 0) >= 1)
+    .map(p => schoolCandidate(state, p, championships)).concat(rivalCandidates(state.year));
   return AWARD_IDS.map(id => {
     let winner: Candidate | undefined;
     let score = -Infinity;
@@ -137,16 +139,26 @@ export function evaluateAnnualAwards(state: GameState): AnnualAwardRecord[] {
         score = value;
       }
     }
-    // Full rosters can go a year without incoming freshmen.
+    // The four story rivals are no longer freshmen after year one.
+    if (id === 'rookie_of_year' && state.year >= 2) {
+      const baseline = 220 + (Math.min(state.year, 3) - 1) * 28;
+      if (score < baseline) {
+        const [name, data] = state.year === 2
+          ? ['陈星野', '苏州姑苏中学 · 高一 · 14 场 · 23 安打']
+          : ['吴一鸣', '杭州西子中学 · 高一 · 16 场 · 28 安打'];
+        return { id, year: state.year, playerId: 'league_rookie_' + state.year, leagueRookie: true,
+          name, score: baseline, data };
+      }
+    }
     if (!winner) return { id, year: state.year, vacant: true, playerId: '', name: '本届空缺', score: 0, data: '没有符合条件的球员' };
     return { id, year: state.year, playerId: winner.playerId, name: winner.name,
       rivalId: winner.rivalId, score: Math.round(score), data: winner.data[id] };
   });
 }
 
-function grantMedal(p: Player, award: AnnualAwardRecord) {
+function grantMedal(state: GameState, p: Player, award: AnnualAwardRecord) {
   (p.awards ??= []).push(award);
-  const { statCap, velCap } = getStatCapsForPlayer(p);
+  const { statCap, velCap } = getStatCapsForPlayer(p, state);
   function boost(amount: number, ...keys: (keyof PlayerStats)[]) {
     for (const key of keys) {
       const cap = key === 'velocity' ? velCap : statCap;
@@ -159,11 +171,11 @@ function grantMedal(p: Player, award: AnnualAwardRecord) {
       break;
     case 'gold_glove':
       boost(3, 'defense', 'arm');
-      learnOrUpgradeTraitStar(p, 'gold_glove');
+      learnOrUpgradeTraitStar(p, 'gold_glove', state);
       break;
     case 'silver_slugger':
       boost(3, 'power', 'contact');
-      learnOrUpgradeTraitStar(p, p.traitStars?.power_hitter === 5 ? 'spray_hitter' : 'power_hitter');
+      learnOrUpgradeTraitStar(p, p.traitStars?.power_hitter === 5 ? 'spray_hitter' : 'power_hitter', state);
       break;
     case 'mvp':
       boost(2, 'velocity', 'control', 'breaking', 'stamina', 'power', 'contact', 'speed', 'defense', 'arm');
@@ -175,7 +187,7 @@ function grantMedal(p: Player, award: AnnualAwardRecord) {
 }
 
 export function isHomeAward(award: AnnualAwardRecord) {
-  return !award.vacant && !award.rivalId;
+  return !award.vacant && !award.rivalId && !award.leagueRookie;
 }
 
 export function claimAnnualAwards(state: GameState) {
@@ -185,12 +197,13 @@ export function claimAnnualAwards(state: GameState) {
   const won = records.filter(isHomeAward);
   if (won.length) {
     for (const record of won) {
-      grantMedal(state.roster.find(p => p.id === record.playerId)!, record);
+      grantMedal(state, state.roster.find(p => p.id === record.playerId)!, record);
       state.funds += AWARDS[record.id].cash;
       state.reputation += AWARDS[record.id].reputation;
     }
     const headline = `全国年度大赏特刊 · ${state.schoolName}斩获 ${won.length} 项大奖`;
     state.newsTicker.unshift(headline);
+    state.newsTicker.splice(12);
     state.v4Gameplay = recordNewspaperIssue(state, 'awards', headline,
       won.map(a => a.name + ' ' + AWARDS[a.id].label).join('、'), won[0].name).v4Gameplay;
   }

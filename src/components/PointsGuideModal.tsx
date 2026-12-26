@@ -1,3 +1,4 @@
+import { getAlumniMonthlyBonus } from '../engine/dynastyEngine';
 import React from 'react';
 import { GameState, TrainingPointType } from '../engine/types';
 import { FACILITIES } from '../data/facilities';
@@ -66,6 +67,7 @@ export const PointsGuideModal: React.FC<{
   focusType?: TrainingPointType | null;
   onClose: () => void;
 }> = ({ state, focusType, onClose }) => {
+  const coaches = getAlumniMonthlyBonus(state);
   const monthlyEst = estimateMonthlyPoints(state);
   const builtDefIds = new Set(state.facilities.map((f) => f.defId));
   const practiceRivals = RIVAL_SCHOOLS.filter((r) => r.tier === 'practice');
@@ -95,6 +97,8 @@ export const PointsGuideModal: React.FC<{
             </div>
           </div>
 
+          {coaches.exp > 0 && <b>校友月度加成已计入预估 · 打击 +{coaches.points.batting} · 投球 +{coaches.points.pitching}
+            {' '}· 战术 +{coaches.points.tactics} · 全员 EXP +{coaches.exp}</b>}
           <div className="points-guide-grid">
             {ALL_POINT_TYPES.map((pt) => {
               const meta = POINT_TYPE_META[pt];
