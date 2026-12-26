@@ -21,7 +21,9 @@ import { MANAGERS, MANAGER_GIFTS, MANAGER_MAP } from '../data/managers';
 import { PRACTICE_RIVAL_COUNT, RIVAL_SCHOOLS } from '../data/rivals';
 import { AwardBadges } from './AnnualAwardsModal';
 import { EquipmentPanel } from './EquipmentPanel';
-import { EQUIPMENTS, HEIRLOOM_BY_HEROINE, TRAINING_PRESETS, TRAITS } from '../data/traits';
+import { EQUIPMENTS, HEIRLOOM_BY_HEROINE, TRAINING_PRESETS, TRAITS, UNIFORMS } from '../data/traits';
+import { LIMITED_UNIFORM_RULES } from '../data/achievements';
+import { isUniformUnlocked } from '../engine/achievementEngine';
 import {
   MEMORIAL_CGS,
   generateProDraftReport,
@@ -1569,12 +1571,33 @@ export const GraduationModal: React.FC<{
 export const SettingsModal: React.FC<{
   settings: GameSettings;
   saveSlots: SaveSlotMeta[];
+  state?: GameState;
   onUpdateSettings: (s: GameSettings) => void;
   onSaveSlot: (slotId: SaveSlotId) => void;
+  onChangeUniform?: (uniformId: string) => void;
+  onExportSave?: () => void;
+  onImportSave?: (rawJson: string) => void;
   onReturnTitle: () => void;
   onStartInherited?: () => void;
   onClose: () => void;
-}> = ({ settings, saveSlots, onUpdateSettings, onSaveSlot, onReturnTitle, onStartInherited, onClose }) => (
+}> = ({
+  settings,
+  saveSlots,
+  state,
+  onUpdateSettings,
+  onSaveSlot,
+  onChangeUniform,
+  onExportSave,
+  onImportSave,
+  onReturnTitle,
+  onStartInherited,
+  onClose,
+}) => {
+  const currentUniformId =
+    state?.roster.find((p) => p.isProtagonist)?.appearance.uniformId ||
+    state?.roster[0]?.appearance.uniformId ||
+    'classic_stripe';
+  return (
   <div className="modal-backdrop" onClick={onClose}>
     <div className="modal-panel" style={{ maxWidth: 580 }} onClick={(e) => e.stopPropagation()}>
       <div className="modal-header">
@@ -1659,6 +1682,79 @@ export const SettingsModal: React.FC<{
             ))}
         </div>
 
+        {onChangeUniform && (
+          <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ fontWeight: 800, fontSize: 13 }}>👕 全队战袍即时换装（含殿堂成就限定球衣）</div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {UNIFORMS.map((u) => {
+                const unlocked = isUniformUnlocked(u.id, state);
+                const rule = LIMITED_UNIFORM_RULES.find((r) => r.uniformId === u.id);
+                return (
+                  <button
+                    key={u.id}
+                    type="button"
+                    className={`tab-btn ${currentUniformId === u.id ? 'active' : ''}`}
+                    disabled={!unlocked}
+                    title={unlocked ? u.name : `未解锁：${rule?.label ?? '成就解锁'}`}
+                    onClick={() => onChangeUniform(u.id)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      opacity: unlocked ? 1 : 0.52,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 11,
+                        height: 11,
+                        borderRadius: 3,
+                        background: u.secondary,
+                        border: `2px solid ${u.accent}`,
+                      }}
+                    />
+                    {!unlocked && '🔒 '}
+                    {u.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {(onExportSave || onImportSave) && (
+          <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ fontWeight: 800, fontSize: 13 }}>📦 跨设备存档备份（Windows / 浏览器 / 安卓通用 JSON）</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              {onExportSave && (
+                <button type="button" className="btn btn-sm btn-gold" onClick={onExportSave}>
+                  ⬇️ 导出存档 JSON
+                </button>
+              )}
+              {onImportSave && (
+                <label className="btn btn-sm btn-primary" style={{ cursor: 'pointer', margin: 0 }}>
+                  ⬆️ 导入存档 JSON
+                  <input
+                    type="file"
+                    accept="application/json,.json"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const file = e.currentTarget.files?.[0];
+                      e.currentTarget.value = '';
+                      if (!file) return;
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        if (typeof reader.result === 'string') onImportSave(reader.result);
+                      };
+                      reader.readAsText(file, 'utf-8');
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+          </div>
+        )}
+
         {onStartInherited && <button className="btn btn-gold" onClick={onStartInherited}>
           ✨ 开启二周目继承
         </button>}
@@ -1668,4 +1764,5 @@ export const SettingsModal: React.FC<{
       </div>
     </div>
   </div>
-);
+  );
+};

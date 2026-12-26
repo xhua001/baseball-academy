@@ -93,6 +93,162 @@ function hydrateDynasty(state: GameState) {
   }
 }
 
+export function hydrateLoadedState(state: GameState): GameState | null {
+  if (!state || !Array.isArray(state.roster)) return null;
+  hydrateDynasty(state);
+  const defaults = createInitialManagers();
+  const managers = { ...defaults, ...state.managers };
+  for (const id of Object.keys(defaults)) {
+    managers[id] = { ...defaults[id], ...state.managers?.[id] };
+  }
+  state.managers = managers;
+  if (!managers[state.activeManagerId]) state.activeManagerId = 'xiaoxia';
+  state.romance = migrateRomanceFromManagers(managers, state.romance);
+  const free = state.freeDateState;
+  const allowance = getCoachTalentBonuses(state).monthlyFreeDates;
+  state.freeDateState = {
+    ...initialFreeDateState(state.year, state.month),
+    ...free,
+    actionsLeftThisMonth: Number.isSafeInteger(free?.actionsLeftThisMonth)
+      ? Math.max(0, Math.min(free.actionsLeftThisMonth, allowance)) : allowance,
+    history: Array.isArray(free?.history) ? free.history : [],
+  };
+  state.freeDateState = refreshMonthlyFreeDateActions(state).freeDateState;
+  state.version = 4;
+  if (!Array.isArray(state.scheduledMatches)) {
+    state.scheduledMatches = [];
+  }
+  if (!Array.isArray(state.completedPeriodsThisMonth)) {
+    state.completedPeriodsThisMonth = state.matchThisMonthDone ? ['mid'] : [];
+  }
+  if (!Array.isArray(state.defeatedPracticeRivalIds)) {
+    state.defeatedPracticeRivalIds = [];
+  }
+  if (state.activeBracket === undefined) {
+    state.activeBracket = null;
+  }
+  if (typeof state.hasAdvancedKoshien !== 'boolean') {
+    state.hasAdvancedKoshien = false;
+  }
+  if (!state.sponsors || typeof state.sponsors !== 'object') {
+    state.sponsors = {};
+  }
+  if (typeof state.activitiesUsedThisMonth !== 'number') {
+    state.activitiesUsedThisMonth = 0;
+  }
+  if (!state.activityCooldowns || typeof state.activityCooldowns !== 'object') {
+    state.activityCooldowns = {};
+  }
+  if (!state.inventoryConsumables || typeof state.inventoryConsumables !== 'object') {
+    state.inventoryConsumables = {};
+  }
+  for (const p of state.roster) {
+    if (!Array.isArray(p.traits)) p.traits = [];
+    if (!Array.isArray(p.secondaryPositions)) p.secondaryPositions = [];
+    if (typeof p.level !== 'number' || p.level < 1) p.level = 1;
+    if (typeof p.exp !== 'number' || p.exp < 0) p.exp = 0;
+    if (typeof p.growthPoints !== 'number' || p.growthPoints < 0) p.growthPoints = 0;
+    if (!p.traitStars || typeof p.traitStars !== 'object') {
+      p.traitStars = Object.fromEntries(p.traits.map((t) => [t, 1]));
+    }
+    if (!p.positionAptitudes || typeof p.positionAptitudes !== 'object') {
+      p.positionAptitudes = generatePositionAptitudes(p.position, p.secondaryPositions);
+    }
+    if (!Array.isArray(p.pitches)) {
+      p.pitches = createStarterPitches(p.position);
+    }
+    if (!Array.isArray(p.breakthroughs) || p.breakthroughs.length === 0) {
+      p.breakthroughs = createInitialBreakthroughs(p.position);
+    }
+    syncPlayerBreakthroughProgress(p);
+  }
+  hydrateEquipmentStock(state);
+  state.equipmentStars = Object.fromEntries(state.inventoryEquipment.map(id => {
+    const stars = state.equipmentStars?.[id] ?? 1;
+    return [id, Number.isSafeInteger(stars) ? Math.min(5, Math.max(1, stars)) : 1];
+  }));
+  if (typeof state.forgeMaterials !== 'number') {
+    state.forgeMaterials = 4;
+  }
+  if (!Array.isArray(state.lineupPresets) || state.lineupPresets.length < 3) {
+    state.lineupPresets = createDefaultLineupPresets(state.roster);
+    state.activeLineupPresetIdx = 0;
+  }
+  if (!state.chemistryPairs || typeof state.chemistryPairs !== 'object') {
+    state.chemistryPairs = {};
+  }
+  if (!Array.isArray(state.completedCampKeys)) {
+    state.completedCampKeys = [];
+  }
+  if (typeof state.championshipsCount !== 'number' || Number.isNaN(state.championshipsCount)) {
+    state.championshipsCount = 0;
+  }
+  if (!Array.isArray(state.trophies)) {
+    state.trophies = [];
+  }
+  if (!Array.isArray(state.newsTicker)) {
+    state.newsTicker = [];
+  }
+  if (state.activeBracket && state.activeBracket.bracketSize !== 32) {
+    state.activeBracket = null;
+  }
+  if (!state.negotiationBlockedMonths || typeof state.negotiationBlockedMonths !== 'object') {
+    state.negotiationBlockedMonths = {};
+  }
+  if (!Array.isArray(state.negotiationBonusClaimedIds)) {
+    state.negotiationBonusClaimedIds = [];
+  }
+  if (!Array.isArray(state.claimedAchievementIds)) {
+    state.claimedAchievementIds = [];
+  }
+  if (typeof state.asyncChallengeWins !== 'number' || state.asyncChallengeWins < 0) {
+    state.asyncChallengeWins = 0;
+  }
+  if (typeof state.asyncChallengeRewardsUsedThisMonth !== 'number' || state.asyncChallengeRewardsUsedThisMonth < 0) {
+    state.asyncChallengeRewardsUsedThisMonth = 0;
+  }
+  state.storyState = migrateStoryState(state);
+  state.v4Gameplay = hydrateV4GameplayState(state).v4Gameplay;
+  state.expeditionProgress ??= {};
+  state.awardHistory = Array.isArray(state.awardHistory) ? state.awardHistory.filter(a => a && a.id) : [];
+  ensureHonorIdentity(state);
+  return state;
+}
+
+export function exportSaveJson(state: GameState): string {
+  ensureHonorIdentity(state);
+  return JSON.stringify(
+    {
+      format: 'baseball_academy_save_backup',
+      schemaVersion: 5,
+      exportedAt: new Date().toISOString(),
+      state,
+    },
+    null,
+    2
+  );
+}
+
+export function importSaveJson(raw: string): GameState | null {
+  try {
+    const parsed = JSON.parse(raw);
+    const candidate = (parsed?.state ?? parsed) as GameState;
+    if (!candidate || typeof candidate !== 'object' || !Array.isArray(candidate.roster) || candidate.roster.length === 0) {
+      return null;
+    }
+    if (typeof candidate.schoolName !== 'string' || typeof candidate.year !== 'number' || typeof candidate.month !== 'number') {
+      return null;
+    }
+    const hydrated = hydrateLoadedState(candidate);
+    if (!hydrated) return null;
+    assignRosterArtwork(hydrated.roster);
+    syncHonorWall(hydrated);
+    return hydrated;
+  } catch {
+    return null;
+  }
+}
+
 export function loadGameFromSlot(slotId: SaveSlotId): GameState | null {
   try {
     const key = SAVE_KEY_PREFIX + slotId;
@@ -100,116 +256,8 @@ export function loadGameFromSlot(slotId: SaveSlotId): GameState | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed?.state) return null;
-    const state = parsed.state as GameState;
-    if (!Array.isArray(state.roster)) return null;
-    hydrateDynasty(state);
-    const defaults = createInitialManagers();
-    const managers = { ...defaults, ...state.managers };
-    for (const id of Object.keys(defaults)) {
-      managers[id] = { ...defaults[id], ...state.managers?.[id] };
-    }
-    state.managers = managers;
-    if (!managers[state.activeManagerId]) state.activeManagerId = 'xiaoxia';
-    state.romance = migrateRomanceFromManagers(managers, state.romance);
-    const free = state.freeDateState;
-    const allowance = getCoachTalentBonuses(state).monthlyFreeDates;
-    state.freeDateState = {
-      ...initialFreeDateState(state.year, state.month),
-      ...free,
-      actionsLeftThisMonth: Number.isSafeInteger(free?.actionsLeftThisMonth)
-        ? Math.max(0, Math.min(free.actionsLeftThisMonth, allowance)) : allowance,
-      history: Array.isArray(free?.history) ? free.history : [],
-    };
-    state.freeDateState = refreshMonthlyFreeDateActions(state).freeDateState;
-    state.version = 4;
-    if (!Array.isArray(state.scheduledMatches)) {
-      state.scheduledMatches = [];
-    }
-    if (!Array.isArray(state.completedPeriodsThisMonth)) {
-      state.completedPeriodsThisMonth = state.matchThisMonthDone ? ['mid'] : [];
-    }
-    if (!Array.isArray(state.defeatedPracticeRivalIds)) {
-      state.defeatedPracticeRivalIds = [];
-    }
-    if (state.activeBracket === undefined) {
-      state.activeBracket = null;
-    }
-    if (typeof state.hasAdvancedKoshien !== 'boolean') {
-      state.hasAdvancedKoshien = false;
-    }
-    if (!state.sponsors || typeof state.sponsors !== 'object') {
-      state.sponsors = {};
-    }
-    if (typeof state.activitiesUsedThisMonth !== 'number') {
-      state.activitiesUsedThisMonth = 0;
-    }
-    if (!state.activityCooldowns || typeof state.activityCooldowns !== 'object') {
-      state.activityCooldowns = {};
-    }
-    if (!state.inventoryConsumables || typeof state.inventoryConsumables !== 'object') {
-      state.inventoryConsumables = {};
-    }
-    for (const p of state.roster) {
-      if (!Array.isArray(p.traits)) p.traits = [];
-      if (!Array.isArray(p.secondaryPositions)) p.secondaryPositions = [];
-      if (typeof p.level !== 'number' || p.level < 1) p.level = 1;
-      if (typeof p.exp !== 'number' || p.exp < 0) p.exp = 0;
-      if (typeof p.growthPoints !== 'number' || p.growthPoints < 0) p.growthPoints = 0;
-      if (!p.traitStars || typeof p.traitStars !== 'object') {
-        p.traitStars = Object.fromEntries(p.traits.map((t) => [t, 1]));
-      }
-      if (!p.positionAptitudes || typeof p.positionAptitudes !== 'object') {
-        p.positionAptitudes = generatePositionAptitudes(p.position, p.secondaryPositions);
-      }
-      if (!Array.isArray(p.pitches)) {
-        p.pitches = createStarterPitches(p.position);
-      }
-      if (!Array.isArray(p.breakthroughs) || p.breakthroughs.length === 0) {
-        p.breakthroughs = createInitialBreakthroughs(p.position);
-      }
-      syncPlayerBreakthroughProgress(p);
-    }
-    hydrateEquipmentStock(state);
-    state.equipmentStars = Object.fromEntries(state.inventoryEquipment.map(id => {
-      const stars = state.equipmentStars?.[id] ?? 1;
-      return [id, Number.isSafeInteger(stars) ? Math.min(5, Math.max(1, stars)) : 1];
-    }));
-    if (typeof state.forgeMaterials !== 'number') {
-      state.forgeMaterials = 4;
-    }
-    if (!Array.isArray(state.lineupPresets) || state.lineupPresets.length < 3) {
-      state.lineupPresets = createDefaultLineupPresets(state.roster);
-      state.activeLineupPresetIdx = 0;
-    }
-    if (!state.chemistryPairs || typeof state.chemistryPairs !== 'object') {
-      state.chemistryPairs = {};
-    }
-    if (!Array.isArray(state.completedCampKeys)) {
-      state.completedCampKeys = [];
-    }
-    if (typeof state.championshipsCount !== 'number' || Number.isNaN(state.championshipsCount)) {
-      state.championshipsCount = 0;
-    }
-    if (!Array.isArray(state.trophies)) {
-      state.trophies = [];
-    }
-    if (!Array.isArray(state.newsTicker)) {
-      state.newsTicker = [];
-    }
-    if (state.activeBracket && state.activeBracket.bracketSize !== 32) {
-      state.activeBracket = null;
-    }
-    if (!state.negotiationBlockedMonths || typeof state.negotiationBlockedMonths !== 'object') {
-      state.negotiationBlockedMonths = {};
-    }
-    if (!Array.isArray(state.negotiationBonusClaimedIds)) {
-      state.negotiationBonusClaimedIds = [];
-    }
-    state.storyState = migrateStoryState(state);
-    state.v4Gameplay = hydrateV4GameplayState(state).v4Gameplay;
-    state.expeditionProgress ??= {};
-    state.awardHistory = Array.isArray(state.awardHistory) ? state.awardHistory.filter(a => a && a.id) : [];
-    ensureHonorIdentity(state);
+    const state = hydrateLoadedState(parsed.state as GameState);
+    if (!state) return null;
     const mixedRoster = state.roster.some((player) => player.gender !== 'male');
     assignRosterArtwork(state.roster);
     if (mixedRoster) {

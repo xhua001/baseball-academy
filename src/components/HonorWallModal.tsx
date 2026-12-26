@@ -2,17 +2,38 @@ import { PRO_WORLD_TEAMS } from '../data/proWorldTeams';
 import { useState } from 'react';
 import { CUPS, getHonorWall, totalHonors, type CupId } from '../engine/honorWallStore';
 import { AWARDS, isGrandSlam, isHomeAward } from '../engine/awardsEngine';
+import {
+  ACHIEVEMENTS,
+  ACHIEVEMENT_CATEGORIES,
+  LIMITED_UNIFORM_RULES,
+  type AchievementCategory,
+} from '../data/achievements';
+import { claimAllAchievementRewards, evaluateAchievements } from '../engine/achievementEngine';
 import type { GameState } from '../engine/types';
 import { EXPEDITIONS } from '../data/expeditions';
-import { EQUIPMENTS } from '../data/traits';
+import { EQUIPMENTS, UNIFORMS } from '../data/traits';
 import './honors.css';
+import './v51Social.css';
 
-interface Props { state?: GameState; inherited?: string[]; onClose: () => void }
-const exhibits = ['冠军奖杯', '年度大赏', '探险与传家宝'];
+interface Props {
+  state?: GameState;
+  inherited?: string[];
+  onClaimRewards?: (msg: string) => void;
+  onClose: () => void;
+}
+const exhibits = ['冠军奖杯', '年度大赏', '探险与传家宝', '🎖️ 殿堂成就'];
 
-export function HonorWallModal({ state, inherited, onClose }: Props) {
+export function HonorWallModal({ state, inherited, onClaimRewards, onClose }: Props) {
   const [tab, setTab] = useState(0);
+  const [achFilter, setAchFilter] = useState<'all' | AchievementCategory>('all');
+  const [, setRefreshTick] = useState(0);
   const wall = getHonorWall(state, inherited);
+  const achEval = evaluateAchievements(state, inherited);
+  const unlockedSet = new Set(achEval.store.unlockedIds);
+  const claimedSet = new Set(state?.claimedAchievementIds ?? []);
+  const unclaimedCount = state
+    ? achEval.store.unlockedIds.filter((id) => !claimedSet.has(id)).length
+    : 0;
   const runs = [...new Set(wall.awards.map(a => a.run))].reverse();
   return <div className="modal-backdrop honors-backdrop" onClick={onClose}>
     <section className="modal-panel honors-panel" role="dialog" aria-modal="true" aria-label="学院荣誉墙" onClick={e => e.stopPropagation()}>
@@ -95,6 +116,96 @@ export function HonorWallModal({ state, inherited, onClose }: Props) {
           <h3>校史个人生涯纪录</h3>
           <p>本垒打　{wall.hr ? wall.hr.name + ' · ' + wall.hr.score + ' 支' : '待刷新'}</p>
           <p>三振　{wall.strikeouts ? wall.strikeouts.name + ' · ' + wall.strikeouts.score + ' 次' : '待刷新'}</p>
+        </>}
+        {tab === 3 && <>
+          <div className="ach-summary">
+            <div>
+              <strong>🎖️ 殿堂成就进度：{achEval.store.unlockedIds.length} / {ACHIEVEMENTS.length}</strong>
+              <div style={{ fontSize: 11.5, color: '#fde68a' }}>
+                累计成就积分：{achEval.totalPoints} 分 · 已解锁限定战袍：{achEval.unlockedUniformIds.length} / {LIMITED_UNIFORM_RULES.length} 套
+              </div>
+            </div>
+            {state && unclaimedCount > 0 && (
+              <button
+                className="btn btn-sm btn-gold"
+                onClick={() => {
+                  const res = claimAllAchievementRewards(state);
+                  setRefreshTick((t) => t + 1);
+                  if (res.claimedCount > 0) {
+                    onClaimRewards?.(
+                      `🎖️ 领取 ${res.claimedCount} 项成就奖赏：资金 +¥${res.funds}、锻造石 +${res.forge}、声望 +${res.reputation}！`
+                    );
+                  }
+                }}
+              >
+                🎁 一键领取 {unclaimedCount} 项奖赏
+              </button>
+            )}
+          </div>
+
+          <h3>👕 成就限定战袍解锁进度</h3>
+          <div className="ach-uniform-strip">
+            {LIMITED_UNIFORM_RULES.map((rule) => {
+              const uni = UNIFORMS.find((u) => u.id === rule.uniformId);
+              const lit = achEval.unlockedUniformIds.includes(rule.uniformId);
+              return (
+                <div key={rule.uniformId} className={`ach-uniform-card ${lit ? 'lit' : ''}`}>
+                  <span
+                    className="ach-swatch"
+                    style={{
+                      background: uni
+                        ? `linear-gradient(135deg, ${uni.primary} 45%, ${uni.secondary} 45%, ${uni.secondary} 80%, ${uni.accent} 80%)`
+                        : '#334155',
+                    }}
+                  />
+                  <div>
+                    <b>{lit ? '✅ ' : '🔒 '}{uni?.name ?? rule.uniformId}</b>
+                    <div style={{ fontSize: 10.5, color: '#cbd5e1' }}>{rule.label}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="ach-filters">
+            <button
+              type="button"
+              className={achFilter === 'all' ? 'active' : ''}
+              onClick={() => setAchFilter('all')}
+            >
+              全部 ({ACHIEVEMENTS.length})
+            </button>
+            {(Object.keys(ACHIEVEMENT_CATEGORIES) as AchievementCategory[]).map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                className={achFilter === cat ? 'active' : ''}
+                onClick={() => setAchFilter(cat)}
+              >
+                {ACHIEVEMENT_CATEGORIES[cat]}
+              </button>
+            ))}
+          </div>
+
+          <div className="ach-grid">
+            {ACHIEVEMENTS.filter((a) => achFilter === 'all' || a.category === achFilter).map((ach) => {
+              const lit = unlockedSet.has(ach.id);
+              const claimed = claimedSet.has(ach.id);
+              return (
+                <article key={ach.id} className={`ach-card ${lit ? 'lit' : ''}`}>
+                  <div className="ach-icon" aria-hidden="true">{lit ? ach.icon : '🔒'}</div>
+                  <div className="ach-meta">
+                    <b>{ach.title}</b>
+                    <small>{ach.description}</small>
+                    <span className="ach-pts">
+                      +{ach.points}分 · 奖 ¥{ach.rewardFunds} / 🪨{ach.rewardForge} / ⭐{ach.rewardRep}
+                      {lit && state ? (claimed ? ' · 已领' : ' · 可领！') : ''}
+                    </span>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         </>}
       </div>
     </section>

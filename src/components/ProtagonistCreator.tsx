@@ -7,6 +7,8 @@ import {
   DEFAULT_PROTAGONIST_NAME,
 } from '../engine/protagonist';
 import { HAIR_COLORS, UNIFORMS } from '../data/traits';
+import { LIMITED_UNIFORM_RULES } from '../data/achievements';
+import { isUniformUnlocked } from '../engine/achievementEngine';
 import { PLAYER_ARTWORK } from '../data/playerArtwork';
 import { protagonistArtworkId } from '../engine/portraitAssignment';
 import { PlayerAvatar, CampusLook, ScenicBaseballBg } from '../renderer/animeArt';
@@ -301,25 +303,37 @@ export const ProtagonistCreator: React.FC<Props> = ({ onConfirm, onBack }) => {
                 初始队服 / 衣服款式：
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {UNIFORMS.map((u) => (
-                  <button
-                    key={u.id}
-                    className={`tab-btn ${uniformId === u.id ? 'active' : ''}`}
-                    onClick={() => setUniformId(u.id)}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                  >
-                    <span
+                {UNIFORMS.map((u) => {
+                  const unlocked = isUniformUnlocked(u.id);
+                  const rule = LIMITED_UNIFORM_RULES.find((r) => r.uniformId === u.id);
+                  return (
+                    <button
+                      key={u.id}
+                      className={`tab-btn ${uniformId === u.id ? 'active' : ''}`}
+                      disabled={!unlocked}
+                      title={unlocked ? u.name : `未解锁：${rule?.label ?? '成就解锁'}`}
+                      onClick={() => setUniformId(u.id)}
                       style={{
-                        width: 11,
-                        height: 11,
-                        borderRadius: 3,
-                        background: u.secondary,
-                        border: `2px solid ${u.accent}`,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        opacity: unlocked ? 1 : 0.5,
                       }}
-                    />
-                    {u.name}
-                  </button>
-                ))}
+                    >
+                      <span
+                        style={{
+                          width: 11,
+                          height: 11,
+                          borderRadius: 3,
+                          background: u.secondary,
+                          border: `2px solid ${u.accent}`,
+                        }}
+                      />
+                      {!unlocked && '🔒 '}
+                      {u.name}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>

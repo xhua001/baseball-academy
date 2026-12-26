@@ -74,6 +74,8 @@ import { triggerHeroineChapter } from './engine/romanceEngine';
 import { getUnlockedCgIds, unlockMemorialCg } from './engine/v3MinigamesEngine';
 import { applyMatchRewards, createMatchState } from './engine/matchEngine';
 import {
+  exportSaveJson,
+  importSaveJson,
   listSaveSlots,
   loadGameFromSlot,
   loadNewGamePlusData,
@@ -82,6 +84,16 @@ import {
   saveSettings,
   SaveSlotId,
 } from './engine/saveManager';
+import { TeamChallengeModal } from './components/TeamChallengeModal';
+import {
+  applyAsyncChallengeRewards,
+  snapshotToChallengeRival,
+  type SharedTeamSnapshot,
+} from './engine/teamShareCodeEngine';
+import {
+  evaluateAchievements,
+  recordMatchAchievementStats,
+} from './engine/achievementEngine';
 import { audioEngine } from './engine/audioEngine';
 import {
   CampusCamera,
@@ -142,6 +154,7 @@ export const App: React.FC = () => {
   const [screen, setScreen] = useState<ScreenMode>('title');
   const [state, setState] = useState<GameState | null>(null);
   const proSession = useRef<{ team: ProWorldTeam; game: GameState } | null>(null);
+  const challengeSession = useRef<{ snapshot: SharedTeamSnapshot; code: string; game: GameState } | null>(null);
   const [activeMatch, setActiveMatch] = useState<MatchState | null>(null);
   const [ngPlus, setNgPlus] = useState<NewGamePlusData>(() => loadNewGamePlusData());
   useEffect(() => { syncHonorWall(undefined, ngPlus.heirloomEquipmentIds); }, [ngPlus]);
@@ -164,7 +177,7 @@ export const App: React.FC = () => {
     | 'camp'
     | 'world_cup'
     | 'awards'
-    | 'talent' | 'alumni' | 'pro'
+    | 'talent' | 'alumni' | 'pro' | 'challenge'
     | 'wall'
     | 'cg_gallery'
     | 'date_hub'
@@ -460,6 +473,7 @@ export const App: React.FC = () => {
 
   const resetSessionUiState = () => {
     proSession.current = null;
+    challengeSession.current = null;
     hasAutoFittedRef.current = false;
     monthEndWarnedMonthRef.current = -1;
     activeMatchPeriodRef.current = undefined;
@@ -774,24 +788,44 @@ export const App: React.FC = () => {
     return (
       <MatchView
         clutchManualEnabled={settings.clutchManualEnabled}
-        gameState={proSession.current?.game ?? state}
+        gameState={proSession.current?.game ?? challengeSession.current?.game ?? state}
         reducedMotion={settings.reducedMotion}
         initialMatch={activeMatch}
         onFinishMatch={(finalMatch) => {
+          recordMatchAchievementStats(finalMatch);
+          // Async PvP Team Share Code Exhibition
+          if (finalMatch.rival.asyncChallengeCode) {
+            const session = challengeSession.current;
+            if (!session || session.code !== finalMatch.rival.asyncChallengeCode) return;
+            challengeSession.current = null;
+            const res = applyAsyncChallengeRewards(state, session.snapshot, finalMatch.playerWon);
+            const ach = evaluateAchievements(state, ngPlus.heirloomEquipmentIds);
+            const saved = saveGameToSlot('auto', state);
+            setSaveSlots(listSaveSlots());
+            setState({ ...state });
+            setActiveMatch(null);
+            setScreen('campus');
+            setOpenModal('challenge');
+            const achNote = ach.newlyUnlocked.length > 0 ? ` 🎖️解锁成就【${ach.newlyUnlocked[0].title}】！` : '';
+            showToast((!saved ? '自动保存失败，请手动存档。' : res.summary) + achNote);
+            return;
+          }
           // An exhibition never consumes the campus schedule or its tournament rewards.
           if (finalMatch.rival.proWorldAce) {
             const session = proSession.current;
             if (!session || session.team.id !== finalMatch.rival.id) return;
             proSession.current = null;
             const result = finalMatch.playerWon ? applyProChallengeVictory(state, session.team.id) : null;
+            const ach = evaluateAchievements(state, ngPlus.heirloomEquipmentIds);
             const saved = saveGameToSlot('auto', state);
             setSaveSlots(listSaveSlots());
             setState({ ...state });
             setActiveMatch(null);
             setScreen('campus');
             setOpenModal(result?.ok && session.team.id === 'pro_legends' ? 'newspaper' : 'pro');
-            showToast(!saved ? '自动保存失败，请手动存档。' : result?.summary ??
-              (finalMatch.playerWon ? '再战获胜，首通奖励已领取。' : '挑战结束，调整阵容再来！'));
+            const achNote = ach.newlyUnlocked.length > 0 ? ` 🎖️解锁成就【${ach.newlyUnlocked[0].title}】！` : '';
+            showToast((!saved ? '自动保存失败，请手动存档。' : result?.summary ??
+              (finalMatch.playerWon ? '再战获胜，首通奖励已领取。' : '挑战结束，调整阵容再来！')) + achNote);
             return;
           }
           const playedPeriod = activeMatchPeriodRef.current;
@@ -868,9 +902,11 @@ export const App: React.FC = () => {
           setState({ ...state });
           setActiveMatch(null);
           setScreen('campus');
+          const ach = evaluateAchievements(state, ngPlus.heirloomEquipmentIds);
           saveGameToSlot('auto', state);
           setSaveSlots(listSaveSlots());
-          showToast(toastMsg);
+          const achNote = ach.newlyUnlocked.length > 0 ? ` 🎖️解锁成就【${ach.newlyUnlocked[0].title}】！` : '';
+          showToast(toastMsg + achNote);
         }}
       />
     );
@@ -920,13 +956,29 @@ export const App: React.FC = () => {
   };
 
   const launchProMatch = (team: ProWorldTeam, dream: boolean) => {
-    if (state.expedition || !isProChallengeUnlocked(state, team.id) || proSession.current) return;
+    if (state.expedition || !isProChallengeUnlocked(state, team.id) || proSession.current || challengeSession.current) return;
     const roster = dream ? buildLegendDreamTeamRoster(state) : structuredClone(state.roster);
     if (roster.length < 9) return;
     const game = { ...state, roster, activeBracket: null };
     proSession.current = { team, game };
     activeMatchPeriodRef.current = undefined;
     setActiveMatch(createMatchState(game, team, 'practice', '职业世界联队 · 九局挑战'));
+    setOpenModal(null);
+    setScreen('match');
+  };
+
+  const launchAsyncChallenge = (snapshot: SharedTeamSnapshot, code: string, dream: boolean) => {
+    if (state.expedition || proSession.current || challengeSession.current) return;
+    const roster = dream ? buildLegendDreamTeamRoster(state) : structuredClone(state.roster);
+    if (roster.length < 9) {
+      showToast('上场阵容不足 9 人，请先补齐球员！');
+      return;
+    }
+    const rival = snapshotToChallengeRival(snapshot, code);
+    const game = { ...state, roster, activeBracket: null };
+    challengeSession.current = { snapshot, code, game };
+    activeMatchPeriodRef.current = undefined;
+    setActiveMatch(createMatchState(game, rival, 'practice', '跨校挑战码 · 九局友谊赛'));
     setOpenModal(null);
     setScreen('match');
   };
@@ -982,6 +1034,14 @@ export const App: React.FC = () => {
           </span>
           <button className="dynasty-hud" onClick={() => setOpenModal('talent')}>
             名帅天赋 <b>{getAvailableCoachTalentPoints(state)}</b>
+          </button>
+          <button
+            className="btn btn-sm btn-light"
+            style={{ minHeight: 28, padding: '2px 8px' }}
+            onClick={() => setOpenModal('challenge')}
+            title="导出母校挑战码或输入好友挑战码切磋"
+          >
+            🌐 挑战码
           </button>
           <span className="hud-pill">{WEATHER_ICON[state.weather]}</span>
           {(() => {
@@ -1360,7 +1420,27 @@ export const App: React.FC = () => {
         onBack={() => setOpenModal('talent')} />}
       {openModal === 'pro' && <ProChallengeModal state={state} onLaunch={launchProMatch}
         onBack={() => setOpenModal('talent')} />}
-      {openModal === 'wall' && <HonorWallModal state={state} inherited={ngPlus.heirloomEquipmentIds} onClose={() => setOpenModal(null)} />}
+      {openModal === 'challenge' && (
+        <TeamChallengeModal
+          state={state}
+          onChallenge={launchAsyncChallenge}
+          onNotify={showToast}
+          onClose={() => setOpenModal(null)}
+        />
+      )}
+      {openModal === 'wall' && (
+        <HonorWallModal
+          state={state}
+          inherited={ngPlus.heirloomEquipmentIds}
+          onClaimRewards={(msg) => {
+            saveGameToSlot('auto', state);
+            setSaveSlots(listSaveSlots());
+            setState({ ...state });
+            showToast(msg);
+          }}
+          onClose={() => setOpenModal(null)}
+        />
+      )}
       {openModal === 'awards' && <AnnualAwardsModal state={state}
         canDefer={canDeferGraduationAwards(state)}
         onDefer={openCup => {
@@ -1787,8 +1867,47 @@ export const App: React.FC = () => {
         <SettingsModal
           settings={settings}
           saveSlots={saveSlots}
+          state={state}
           onStartInherited={state.freePlayMode ? () => completeGraduation('new_game_plus', null) : undefined}
           onUpdateSettings={(s) => setSettings(s)}
+          onChangeUniform={(uniId) => {
+            for (const p of state.roster) {
+              p.appearance = { ...p.appearance, uniformId: uniId };
+            }
+            saveGameToSlot('auto', state);
+            setSaveSlots(listSaveSlots());
+            setState({ ...state });
+            showToast('👕 全队已换装新战袍！');
+          }}
+          onExportSave={() => {
+            try {
+              const json = exportSaveJson(state);
+              const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `baseball-academy-${state.schoolName}-Y${state.year}M${state.month}.json`;
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+              URL.revokeObjectURL(url);
+              showToast('📦 已导出跨设备 JSON 存档备份！');
+            } catch {
+              showToast('导出存档失败，请重试。');
+            }
+          }}
+          onImportSave={(rawJson) => {
+            const imported = importSaveJson(rawJson);
+            if (!imported) {
+              showToast('⚠️ 存档 JSON 无效或已损坏，无法导入。');
+              return;
+            }
+            saveGameToSlot('auto', imported);
+            setSaveSlots(listSaveSlots());
+            setState(imported);
+            setOpenModal(null);
+            showToast(`✅ 已成功导入【${imported.schoolName}】第${imported.year}学年${imported.month}月存档！`);
+          }}
           onSaveSlot={(slotId) => {
             saveGameToSlot(slotId, state);
             setSaveSlots(listSaveSlots());

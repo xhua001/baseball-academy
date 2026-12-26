@@ -312,6 +312,11 @@ export const UNIFORMS = [
   { id: 'emerald_ivy', name: '常青藤森绿', primary: '#f0fdf4', secondary: '#15803d', accent: '#eab308' },
   { id: 'royal_gold', name: '黑金豪门名校', primary: '#1e293b', secondary: '#f59e0b', accent: '#f8fafc' },
   { id: 'violet_star', name: '星辰紫罗兰', primary: '#faf5ff', secondary: '#7c3aed', accent: '#38bdf8' },
+  // v5.1 Achievement-unlocked Limited Uniforms
+  { id: 'golden_dynasty', name: '百年王朝鎏金', primary: '#18181b', secondary: '#d97706', accent: '#fef08a', limited: true },
+  { id: 'sakura_night', name: '申城夜樱战袍', primary: '#1e1b4b', secondary: '#ec4899', accent: '#fbcfe8', limited: true },
+  { id: 'cyber_neon', name: '极意电光战袍', primary: '#0f172a', secondary: '#06b6d4', accent: '#facc15', limited: true },
+  { id: 'china_red', name: '龙魂赤红国家队', primary: '#991b1b', secondary: '#f59e0b', accent: '#fef3c7', limited: true },
 ];
 
 export const HAIR_COLORS = [

@@ -197,6 +197,7 @@ export interface RivalSchoolDef {
   style: string;
   aceName: string;
   proWorldAce?: boolean;
+  asyncChallengeCode?: string;
   aceVelocity: number;
   teamRating: number; // 40..108
   rewardFunds: number;
@@ -813,4 +814,8 @@ export interface GameState {
   u18ConsolationAwarded?: boolean;
   negotiationBlockedMonths?: Record<string, string>;
   negotiationBonusClaimedIds?: string[];
+  claimedAchievementIds?: string[];
+  asyncChallengeWins?: number;
+  asyncChallengeRewardedMonthKey?: string;
+  asyncChallengeRewardsUsedThisMonth?: number;
 }
