@@ -33,7 +33,7 @@ export const TitleScreen: React.FC<Props> = ({
       <ScenicBaseballBg variant="spring" />
       <main className="title-sheet">
         <header>
-          <p className="title-meta">高中三年青春物语 · v4.1.0</p>
+          <p className="title-meta">高中三年青春物语 · v5.1.1</p>
           <h1><span>青春全垒打</span><small>棒球学院物语</small></h1>
         </header>
         <p className="title-description">建起你的棒球部，带队打进夏季全国大赛。</p>

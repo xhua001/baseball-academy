@@ -1,5 +1,6 @@
 import type { GameSettings } from './types';
 import { VOICE_CLIPS, type VoiceClipId } from '../data/voiceManifest';
+import { prepareBgm, resumeBgmOffset, type BgmTrack } from './bgmPlayback';
 
 const voicePaths = new Map(VOICE_CLIPS.map(clip => [clip.id, clip.path]));
 const audioDefaults = { voiceEnabled: true, voiceVolume: 0.9, clutchManualEnabled: true };
@@ -23,9 +24,9 @@ export type SfxKind =
 class AudioEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
-  private bgm: { mode: BgmMode; node: AudioBufferSourceNode; gain: GainNode; started: number } | null = null;
+  private bgm: { mode: BgmMode; node: AudioBufferSourceNode; gain: GainNode; started: number; trim: number } | null = null;
   private outgoing: { node: AudioBufferSourceNode; gain: GainNode; end: number } | null = null;
-  private musicBuffers = new Map<BgmMode, AudioBuffer>();
+  private musicBuffers = new Map<BgmMode, BgmTrack>();
   private musicBus: GainNode | null = null;
   private voiceBuffers = new Map<VoiceClipId, AudioBuffer>();
   private voiceLoad: AbortController | null = null;
@@ -304,7 +305,7 @@ class AudioEngine {
       const level = this.bgm.gain.gain;
       const now = ctx.currentTime;
       this.hold(level, now);
-      level.setTargetAtTime(this.volume(), now, 0.075);
+      level.setTargetAtTime(this.volume() * this.bgm.trim, now, 0.075);
       if (this.bgm.mode === mode) return;
     }
     if (this.loading) return;
@@ -314,39 +315,43 @@ class AudioEngine {
 
   private async loadMusic(ctx: AudioContext, mode: BgmMode, request: AbortController): Promise<void> {
     try {
-      let buffer = this.musicBuffers.get(mode);
-      if (!buffer) {
+      let track = this.musicBuffers.get(mode);
+      if (!track) {
         const response = await fetch(`./assets/music/${mode}.mp3`, { signal: request.signal });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.arrayBuffer();
         if (request.signal.aborted) return;
-        buffer = await ctx.decodeAudioData(data);
+        const bytes = data.byteLength; // decodeAudioData detaches the ArrayBuffer.
+        const buffer = await ctx.decodeAudioData(data);
         // decodeAudioData cannot itself be aborted. An older decode must never win.
         if (request.signal.aborted) return;
+        track = prepareBgm(mode, bytes, buffer);
       }
       // Keep recently used tracks hot without retaining the whole decoded score.
       this.musicBuffers.delete(mode);
-      this.musicBuffers.set(mode, buffer);
+      this.musicBuffers.set(mode, track);
       if (this.musicBuffers.size > 3) this.musicBuffers.delete(this.musicBuffers.keys().next().value!);
       const node = ctx.createBufferSource();
-      node.buffer = buffer;
+      node.buffer = track.buffer;
       node.loop = true;
+      node.loopStart = track.loopStart;
+      node.loopEnd = track.loopEnd;
       const gain = ctx.createGain();
       node.connect(gain);
       gain.connect(this.musicOutput(ctx));
       const now = ctx.currentTime;
-      const offset = (this.offsets.get(mode) ?? 0) % buffer.duration;
+      const offset = resumeBgmOffset(track, this.offsets.get(mode) ?? 0);
       const fade = this.bgm ? 0.85 : 0.32;
       this.retire(fade);
       gain.gain.setValueAtTime(0, now);
-      gain.gain.linearRampToValueAtTime(this.volume(), now + fade);
+      gain.gain.linearRampToValueAtTime(this.volume() * track.trim, now + fade);
       node.onended = () => {
         node.disconnect();
         gain.disconnect();
         if (this.outgoing?.node === node) this.outgoing = null;
       };
       node.start(now, offset);
-      this.bgm = { mode, node, gain, started: now - offset };
+      this.bgm = { mode, node, gain, started: now - offset, trim: track.trim };
     } catch (error) {
       if (!request.signal.aborted) {
         // Keep playing the existing cue. Another request can retry without a reload.
