@@ -1,10 +1,26 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
+import { PAIR_COMBOS, type PairCombo } from '../engine/teammateBondEngine';
 import type { MatchCutinEvent } from '../engine/animationV4';
 import { audioEngine } from '../engine/audioEngine';
 import type { Player } from '../engine/types';
 import { PlayerAvatar } from '../renderer/animeArt';
 import { Portrait } from './GalgameStage';
 import './matchCutin.css';
+
+export function PairBanner({ pairs, roster, reduced }: { pairs: PairCombo[]; roster: Player[]; reduced: boolean }) {
+  return <div className={'pair-banner' + (reduced ? '' : ' pair-slide')} role="status">
+    {pairs.map(pair => {
+      const a = roster.find(p => p.id === pair.playerAId);
+      const b = roster.find(p => p.id === pair.playerBId);
+      if (!a || !b) return null;
+      const portrait = (p: Player) => <PlayerAvatar appearance={p.appearance} position={p.position} name=""
+        portraitId={p.portraitId} edition={p.portraitEdition} isSSR={p.isEasterEggSSR} size={32} />;
+      return <div key={pair.id}>{portrait(a)}
+        <span>{PAIR_COMBOS[pair.id]}<small>{a.name} × {b.name}</small></span>{portrait(b)}
+      </div>;
+    })}
+  </div>;
+}
 
 const flight = 'M 25 155 Q 107 -66 288 78';
 const pitch = 'M 22 48 C 218 18 63 168 273 124';

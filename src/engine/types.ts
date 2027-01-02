@@ -29,7 +29,30 @@ export interface AppearanceConfig {
   uniformId: string;
 }
 
+export type ScenarioId = 'standard' | 'club_revival' | 'romance_harem' | 'trick_pitch' | 'dynasty_target';
+export type ChallengeModifierId = 'mod_tight_budget' | 'mod_no_ssr_shop' | 'mod_rival_buff'
+  | 'mod_strict_exam' | 'mod_heavy_fatigue' | 'mod_clutch_hard';
+
+export interface MonthlyCommissionItem {
+  id: string;
+  claimed: boolean;
+}
+export interface QuestProgressState {
+  onboardingClaimedIds: string[];
+  milestones: string[];
+  monthlyMonthKey: string;
+  monthlyQuests: MonthlyCommissionItem[];
+  monthlyFullClearClaimed: boolean;
+  monthlyTrackers: {
+    hits: number; hrs: number; matchesWon: number; expeditions: number;
+    dates: number; heartbeatGain: number; gearForged: number; challengeWins: number;
+  };
+  collapsed?: boolean;
+}
+
 export interface ProtagonistConfig {
+  scenarioId?: ScenarioId;
+  challengeModifiers?: ChallengeModifierId[];
   name: string;
   gender: Gender;
   appearance: AppearanceConfig;
@@ -53,7 +76,48 @@ export interface PlayerStats {
   study: number; // 1..100
 }
 
+export type TeammatePersonality = 'hotblood' | 'scholar' | 'foodie' | 'genius' | 'moodmaker';
+export type EquipmentSetId = 'swift_steal' | 'power_bomber' | 'ace_iron' | 'gold_defense' | 'scholar_all' | 'youth_quintet';
+
+export interface RetiredJerseyRecord {
+  jerseyNumber: number;
+  playerId: string;
+  playerName: string;
+  position: Position;
+  ovr: number;
+  retiredYear: number;
+  titleSummary: string;
+  run?: string; // Roster IDs recur in new careers at the same school.
+}
+
+export interface LockerChoice {
+  label: string;
+  chemistryGain: number;
+  moraleNote: string;
+  pointBonus?: Partial<Record<TrainingPointType, number>>;
+}
+export interface LockerRoomSkit {
+  id: string;
+  title: string;
+  playerAId: string;
+  playerBId: string;
+  text: string;
+  choices: [LockerChoice, LockerChoice];
+}
+export interface MerchantOffer {
+  id: 'forge_pack' | 'featured_gear' | 'mystery_box' | 'master_scroll';
+  price: number;
+  equipmentId?: string;
+  purchased: boolean;
+}
+export interface SeasonalMerchantState {
+  monthKey: string;
+  active: boolean;
+  offers: MerchantOffer[];
+}
+
 export interface Player {
+  personality?: TeammatePersonality;
   seasonStats?: import('./awardsEngine').SeasonStats;
   awards?: import('./awardsEngine').AnnualAwardRecord[];
   isLifelongRival?: boolean;
@@ -198,6 +262,8 @@ export interface RivalSchoolDef {
   aceName: string;
   proWorldAce?: boolean;
   asyncChallengeCode?: string;
+  dailyChallengeDate?: string;
+  dailyTemplate?: 'ninth_comeback' | 'one_run_save' | 'rival_extras' | 'slugfest_blitz';
   aceVelocity: number;
   teamRating: number; // 40..108
   rewardFunds: number;
@@ -341,6 +407,7 @@ export interface ClutchDuelOutcome {
 }
 
 export interface MatchState {
+  pairCallouts?: import('./teammateBondEngine').PairCombo[];
   managerCheerCount?: number;
   crisisCheerCount?: number;
   boxScore: MatchBoxScore;
@@ -554,6 +621,7 @@ export interface FreeDateState {
     heroine: HeroineId;
     location?: DateLocationId;
     gift?: string;
+    minigame?: 'pending' | 'won' | 'lost' | 'skipped';
     gain: number;
   }[];
 }
@@ -754,6 +822,17 @@ export interface CoachTalentState {
 }
 
 export interface GameState {
+  openingOath?: string;
+  retiredJerseys?: RetiredJerseyRecord[];
+  pendingLockerSkit?: LockerRoomSkit | null;
+  lastLockerMonth?: number;
+  seasonalMerchant?: SeasonalMerchantState | null;
+  scenarioId?: ScenarioId;
+  challengeModifiers?: ChallengeModifierId[];
+  revivalDeadlinePassed?: boolean;
+  scenarioBadges?: string[];
+  quests: QuestProgressState;
+  dailySupplyClaimedDates?: string[];
   dynasty: DynastyState;
   proChallenge: ProChallengeState;
   coachTalents: CoachTalentState;

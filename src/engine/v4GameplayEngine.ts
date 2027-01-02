@@ -2,7 +2,7 @@ import { getCoachTalentBonuses } from './coachTalentEngine';
 import { ALL_STAR_MONTH, buildRankingSeeds, HOME_ID, MVP_SCORE, type SchoolRanking } from '../data/leagueRankings';
 import { RIVAL_CHARACTERS } from '../data/storyline';
 import { isNewspaperIssue, recordNewspaperIssue, type NewspaperIssue } from './newspaperEngine';
-import { getStatCapsForPlayer, grantPlayerExp } from './progressionEngine';
+import { getStatCapsForPlayer, grantTrainingExp } from './progressionEngine';
 import { getHeroineActivePerks } from './romanceEngine';
 import type { GameState, RivalCharacterId } from './types';
 import { makeSignature, type SignatureMove } from './zoneAndSignatureEngine';
@@ -22,6 +22,9 @@ interface DerbyResult {
 }
 
 export interface V4GameplayState {
+  bestNationalRank?: number;
+  careerWins?: number;
+  partialRecords?: boolean;
   rankingPoints: number;
   rankings: SchoolRanking[];
   derbies: DerbyResult[];
@@ -46,8 +49,10 @@ function standings(schoolName: string, points: number, week: number) {
 }
 
 export function createInitialV4GameplayState(schoolName = '上海申江中学'): V4GameplayState {
+  const rankings = standings(schoolName, 255, 0);
   return {
-    rankingPoints: 255, rankings: standings(schoolName, 255, 0),
+    rankingPoints: 255, rankings, careerWins: 0,
+    bestNationalRank: rankings.findIndex(row => row.id === HOME_ID) + 1,
     derbies: [], scoutInterest: {}, campYear: 0, duoBonds: {}, signatures: {}, issues: [],
   };
 }
@@ -57,12 +62,23 @@ export function updateNationalRankings(state: GameState, matchDelta = 0): GameSt
   const rankingPoints = bounded(game.rankingPoints + (Number.isFinite(matchDelta) ? matchDelta : 0), 900);
   const week = state.totalMonthsElapsed * 4 + Math.min(3, Math.floor(state.dayProgress / 25));
   const rankings = standings(state.schoolName, rankingPoints, week);
-  return { ...state, v4Gameplay: { ...game, rankings, rankingPoints } };
+  const rank = rankings.findIndex(row => row.id === HOME_ID) + 1;
+  const bestNationalRank = Math.min(rank, game.bestNationalRank ?? rank);
+  return { ...state, v4Gameplay: { ...game, rankings, rankingPoints, bestNationalRank } };
 }
 
 export function hydrateV4GameplayState(state: GameState): GameState {
   const old = state.v4Gameplay;
   const game = createInitialV4GameplayState(state.schoolName);
+  // Older saves have only the last table and no all-season win counter.
+  const peak = old?.bestNationalRank;
+  const last = Array.isArray(old?.rankings) ? old.rankings.findIndex(row => row?.id === HOME_ID) + 1 : 0;
+  game.bestNationalRank = peak && Number.isInteger(peak) && peak > 0 && peak <= game.rankings.length
+    ? peak : last && last <= game.rankings.length ? last : undefined;
+  const wins = old?.careerWins;
+  if (wins !== undefined && Number.isSafeInteger(wins) && wins >= 0) game.careerWins = wins;
+  else game.partialRecords = true;
+  if (old?.partialRecords || !peak) game.partialRecords = true;
   game.rankingPoints = Number.isFinite(old?.rankingPoints) ? old.rankingPoints :
     255 + state.championshipsCount * 100 + state.defeatedPracticeRivalIds.length * 12;
   if (Array.isArray(old?.issues)) game.issues = old.issues.filter(isNewspaperIssue);
@@ -158,7 +174,7 @@ export function performRivalJointCamp(state: GameState, rivalId: RivalCharacterI
     const player = { ...p, stats: { ...p.stats } };
     const cap = getStatCapsForPlayer(player, state).statCap;
     if (player.stats[stat] < cap) player.stats[stat] = Math.min(cap, player.stats[stat] + 2);
-    grantPlayerExp(player, exp);
+    grantTrainingExp(state, player, exp);
     return player;
   });
   return {

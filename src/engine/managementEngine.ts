@@ -1,3 +1,5 @@
+import { getActiveEquipmentSets } from '../data/equipmentSets';
+import { adjustIncome } from './scenarioEngine';
 import { getCoachTalentBonuses, getTrainingFatigue } from './coachTalentEngine';
 import { GameState, SponsorDef, SponsorState, TrainingPointType } from './types';
 import { CLUB_ACTIVITY_MAP, SPONSORS, SPONSOR_MAP } from '../data/sponsors';
@@ -79,7 +81,7 @@ export function signSponsor(
     level: cur?.level ?? 1,
     satisfaction: cur?.satisfaction ?? 20,
   };
-  state.newsTicker.unshift(`🤝 成功签约赞助商【${def.name}】（每月赞助 ¥${def.baseMonthlyFunds} 起）！`);
+  state.newsTicker.unshift(`🤝 成功签约赞助商【${def.name}】（每月赞助 ¥${adjustIncome(state, def.baseMonthlyFunds)} 起）！`);
   return { ok: true };
 }
 
@@ -98,8 +100,9 @@ export function cancelSponsor(
 }
 
 export function sponsorshipMultiplier(state: GameState) {
-  const active = state.roster.some(p => p.equipmentIds.includes('heirloom_yuzhi'));
-  return active ? 1 + 0.25 * getCoachTalentBonuses(state).heirloomMultiplier : 1;
+  const boost = Math.max(0, ...state.roster.filter(p => p.equipmentIds.includes('heirloom_yuzhi'))
+    .map(p => 1 + getActiveEquipmentSets(p).heirloomAmplifyPct));
+  return 1 + 0.25 * getCoachTalentBonuses(state).heirloomMultiplier * boost;
 }
 
 export function computeMonthlySponsorSummary(state: GameState): {
@@ -138,7 +141,7 @@ export function computeMonthlySponsorSummary(state: GameState): {
   }
 
   return {
-    monthlyFunds: Math.round(monthlyFunds * sponsorshipMultiplier(state)),
+    monthlyFunds: adjustIncome(state, monthlyFunds * sponsorshipMultiplier(state)),
     points,
     fatigueRelief,
     studyBonus,
@@ -161,7 +164,7 @@ export function addSponsorSatisfaction(
     while (st.satisfaction >= 100 && st.level < 3) {
       st.satisfaction -= 100;
       st.level = (st.level + 1) as 2 | 3;
-      const bonusFunds = Math.round(def.baseMonthlyFunds * 1.5 * sponsorshipMultiplier(state));
+      const bonusFunds = adjustIncome(state, def.baseMonthlyFunds * 1.5 * sponsorshipMultiplier(state));
       state.funds += bonusFunds;
       leveledUp.push({ name: def.name, level: st.level, bonusFunds });
       state.newsTicker.unshift(

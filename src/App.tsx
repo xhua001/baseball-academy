@@ -1,3 +1,13 @@
+import { scenarioOpponent } from './engine/scenarioEngine';
+import { buildDailyChallengeMatch, claimDailySupply, recordDailyChallengeResult } from './engine/dailyChallengeEngine';
+import { LockerSkitModal } from './components/LockerSkitModal';
+import { SeasonalMerchantModal } from './components/SeasonalMerchantModal';
+import './components/bondsSetsMerchant.css';
+import { QuestTrackerCard } from './components/QuestTrackerCard';
+import { DailyChallengeModal } from './components/DailyChallengeModal';
+import './components/v6Retention.css';
+import { consumePickerPause } from './engine/trialPicker';
+import { IS_TAPTAP } from './channel';
 import { FreshmanDraftModal } from './components/FreshmanDraftModal';
 import { AlumniCoachModal } from './components/AlumniCoachModal';
 import { CoachTalentModal } from './components/CoachTalentModal';
@@ -118,7 +128,7 @@ import { ScheduleModal } from './components/ScheduleModal';
 import { KoshienBracketModal } from './components/KoshienBracketModal';
 import { PostMatchRecruitModal } from './components/PostMatchRecruitModal';
 import { ManagementModal } from './components/ManagementModal';
-import { StoryDialogModal } from './components/StoryDialogModal';
+import { OPENING_STORY_CHOICES, StoryDialogModal } from './components/StoryDialogModal';
 import { StoryLogModal } from './components/StoryLogModal';
 import { TrainingCampModal } from './components/TrainingCampModal';
 import { WorldCupDreamTeamModal } from './components/WorldCupDreamTeamModal';
@@ -155,6 +165,8 @@ export const App: React.FC = () => {
   const [state, setState] = useState<GameState | null>(null);
   const proSession = useRef<{ team: ProWorldTeam; game: GameState } | null>(null);
   const challengeSession = useRef<{ snapshot: SharedTeamSnapshot; code: string; game: GameState } | null>(null);
+  const [daily, setDaily] = useState<(ReturnType<typeof buildDailyChallengeMatch> & { origin: ScreenMode }) | null>(null);
+  const [dailyResult, setDailyResult] = useState('');
   const [activeMatch, setActiveMatch] = useState<MatchState | null>(null);
   const [ngPlus, setNgPlus] = useState<NewGamePlusData>(() => loadNewGamePlusData());
   useEffect(() => { syncHonorWall(undefined, ngPlus.heirloomEquipmentIds); }, [ngPlus]);
@@ -177,8 +189,8 @@ export const App: React.FC = () => {
     | 'camp'
     | 'world_cup'
     | 'awards'
-    | 'talent' | 'alumni' | 'pro' | 'challenge'
-    | 'wall'
+    | 'talent' | 'alumni' | 'pro' | 'challenge' | 'daily'
+    | 'wall' | 'merchant'
     | 'cg_gallery'
     | 'date_hub'
     | 'league'
@@ -222,7 +234,8 @@ export const App: React.FC = () => {
   // Campus Canvas interaction state
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<GameState | null>(null);
-  stateRef.current = state;
+  // A daily game must never enter the background auto-save path.
+  stateRef.current = daily ? null : state;
 
   const focusRef = useRef<{ gx: number; gy: number; until: number } | null>(null);
   const camRef = useRef<CampusCamera>({ offsetX: 0, offsetY: 18, zoom: 1.0 });
@@ -312,7 +325,8 @@ export const App: React.FC = () => {
       audioEngine.setHidden(document.hidden);
       if (document.hidden && stateRef.current) {
         clearPointerGestures();
-        saveGameToSlot('auto', stateRef.current);
+        if (IS_TAPTAP && consumePickerPause()) return;
+        if (!saveGameToSlot('auto', stateRef.current) && IS_TAPTAP) showToast('自动保存失败，请检查可用空间。');
         setSaveSlots(listSaveSlots());
       }
     };
@@ -359,7 +373,7 @@ export const App: React.FC = () => {
       // Move chibi players
       const paused =
         st.gameSpeed === 0 || !!st.expedition ||
-        st.graduated || st.dynasty.pendingDraftProspects.length > 0 ||
+        st.graduated || !!st.pendingLockerSkit || st.dynasty.pendingDraftProspects.length > 0 ||
         openModal !== null ||
         eventQueue.length > 0 ||
         scheduledReminderRef.current !== null ||
@@ -403,7 +417,7 @@ export const App: React.FC = () => {
             }
             const { events } = advanceOneMonth(st);
             monthEndWarnedMonthRef.current = -1;
-            saveGameToSlot('auto', st);
+            if (!saveGameToSlot('auto', st) && IS_TAPTAP) showToast('自动保存失败，请检查可用空间。');
             setSaveSlots(listSaveSlots());
             if (events.length > 0) {
               setEventQueue((q) => [...q, ...events]);
@@ -473,6 +487,8 @@ export const App: React.FC = () => {
 
   const resetSessionUiState = () => {
     proSession.current = null;
+    setDaily(null);
+    setDailyResult('');
     challengeSession.current = null;
     hasAutoFittedRef.current = false;
     monthEndWarnedMonthRef.current = -1;
@@ -503,7 +519,7 @@ export const App: React.FC = () => {
     const fresh = createNewGameState(schoolName, config, ngPlus);
     resetSessionUiState();
     setState(fresh);
-    saveGameToSlot('auto', fresh);
+    if (!saveGameToSlot('auto', fresh) && IS_TAPTAP) showToast('新游戏未能保存，请检查可用空间。');
     setSaveSlots(listSaveSlots());
     setScreen('campus');
 
@@ -755,6 +771,25 @@ export const App: React.FC = () => {
     camRef.current.zoom = next;
   };
 
+  const startDaily = () => {
+    setDaily({ ...buildDailyChallengeMatch(), origin: screen });
+    setDailyResult('');
+    setScreen('match');
+  };
+  const closeDaily = () => { setDailyResult(''); setOpenModal(null); };
+
+  // This branch never enters campaign settlement, achievements or schedule handling.
+  if (screen === 'match' && daily) {
+    return <MatchView gameState={daily.state} initialMatch={daily.match}
+      clutchManualEnabled={settings.clutchManualEnabled} reducedMotion={settings.reducedMotion}
+      onFinishMatch={final => {
+        const saved = recordDailyChallengeResult(final);
+        const score = final.playerScore + '∶' + final.rivalScore;
+        setDailyResult(score + (final.playerWon ? saved ? ' · 通关成功！' : ' · 通关记录保存失败，请检查存储空间。' : ' · 惜败，再试一次吧！'));
+        setDaily(null);
+        setScreen(daily.origin);
+      }} />;
+  }
   // Render Title / Creator / Match / Campus
   if (screen === 'title') {
     return (
@@ -763,9 +798,11 @@ export const App: React.FC = () => {
           reducedMotion={settings.reducedMotion}
           saveSlots={saveSlots}
           ngPlus={ngPlus}
+          onDaily={() => setOpenModal('daily')}
           onStartNew={() => setScreen('create')}
           onLoadSlot={handleLoadSlot}
         />
+        {openModal === 'daily' && <DailyChallengeModal onStart={startDaily} result={dailyResult} onClose={closeDaily} />}
         <div className="portrait-hint">
           <div style={{ fontSize: 40 }}>📱↻</div>
           <h2>请将手机横屏游玩</h2>
@@ -903,7 +940,7 @@ export const App: React.FC = () => {
           setActiveMatch(null);
           setScreen('campus');
           const ach = evaluateAchievements(state, ngPlus.heirloomEquipmentIds);
-          saveGameToSlot('auto', state);
+          if (!saveGameToSlot('auto', state) && IS_TAPTAP) showToast('自动保存失败，请检查可用空间。');
           setSaveSlots(listSaveSlots());
           const achNote = ach.newlyUnlocked.length > 0 ? ` 🎖️解锁成就【${ach.newlyUnlocked[0].title}】！` : '';
           showToast(toastMsg + achNote);
@@ -955,6 +992,15 @@ export const App: React.FC = () => {
     setSaveSlots(listSaveSlots());
   };
 
+  const dailyProps = {
+    onStart: startDaily, result: dailyResult,
+    onClaim: () => {
+      if (!claimDailySupply(state)) return;
+      setDailyResult('补给已发放至' + state.schoolName + '！');
+      saveDynastyAction();
+    },
+  };
+
   const launchProMatch = (team: ProWorldTeam, dream: boolean) => {
     if (state.expedition || !isProChallengeUnlocked(state, team.id) || proSession.current || challengeSession.current) return;
     const roster = dream ? buildLegendDreamTeamRoster(state) : structuredClone(state.roster);
@@ -995,7 +1041,7 @@ export const App: React.FC = () => {
     }
     const { events } = advanceOneMonth(st);
     monthEndWarnedMonthRef.current = -1;
-    saveGameToSlot('auto', st);
+    if (!saveGameToSlot('auto', st) && IS_TAPTAP) showToast('自动保存失败，请检查可用空间。');
     setSaveSlots(listSaveSlots());
     setState({ ...st });
     if (events.length > 0) setEventQueue((q) => [...q, ...events]);
@@ -1020,6 +1066,8 @@ export const App: React.FC = () => {
 
       {/* TOP HUD BAR */}
       <div className="hud-top">
+        {IS_TAPTAP && <button type="button" className="btn btn-sm btn-light trial-settings"
+          aria-label="设置与存档" onClick={() => setOpenModal('settings')}>⚙ 存档</button>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <span className="hud-pill hud-date-pill" style={{ background: '#f59e0b', color: '#451a03' }}>
             <span>
@@ -1133,18 +1181,22 @@ export const App: React.FC = () => {
             <span>📚战{state.points.tactics}</span>
             <span className="hud-points-help">?</span>
           </button>
-          <button
+          {!IS_TAPTAP && <button
             className="btn btn-sm btn-light"
             style={{ minHeight: 28, padding: '2px 8px' }}
             onClick={() => setOpenModal('settings')}
           >
             ⚙️
-          </button>
+          </button>}
         </div>
       </div>
 
       {/* LEFT HUD: Active Manager & Current Goal */}
       <div className="hud-left">
+        {state.seasonalMerchant?.active && <button className="merchant-lantern" onClick={() => setOpenModal('merchant')}>
+          🏮 神秘游商 <small>本月限定</small>
+        </button>}
+        <QuestTrackerCard state={state} onSave={saveDynastyAction} onDaily={() => setOpenModal('daily')} />
         <div
           className="hud-card"
           style={{ display: 'flex', gap: 8, alignItems: 'center', cursor: 'pointer' }}
@@ -1404,6 +1456,13 @@ export const App: React.FC = () => {
       </div>
 
       {/* MODALS */}
+      {openModal === 'merchant' && state.seasonalMerchant?.active &&
+        <SeasonalMerchantModal state={state} onChange={saveDynastyAction} onClose={() => setOpenModal(null)} />}
+      {state.pendingLockerSkit && !state.graduated && !state.dynasty.pendingDraftProspects.length &&
+        !activeMatch && !openModal && !activeStoryModal && !eventQueue.length && !scheduledReminder &&
+        !monthEndGuard && !pendingRecruit && !state.expedition && !inter.blueprintMode && !inter.buildDefId &&
+        <LockerSkitModal key={state.pendingLockerSkit.id} state={state} onChange={saveDynastyAction} />}
+
       {state.dynasty.pendingDraftProspects.length > 0 && <FreshmanDraftModal state={state} onSign={ids => {
         const result = completeFreshmanDraft(state, ids);
         showToast(result.summary ?? result.error ?? '');
@@ -1420,12 +1479,14 @@ export const App: React.FC = () => {
         onBack={() => setOpenModal('talent')} />}
       {openModal === 'pro' && <ProChallengeModal state={state} onLaunch={launchProMatch}
         onBack={() => setOpenModal('talent')} />}
+      {openModal === 'daily' && <DailyChallengeModal {...dailyProps} state={state} onClose={closeDaily} />}
       {openModal === 'challenge' && (
         <TeamChallengeModal
+          daily={dailyProps}
           state={state}
           onChallenge={launchAsyncChallenge}
           onNotify={showToast}
-          onClose={() => setOpenModal(null)}
+          onClose={closeDaily}
         />
       )}
       {openModal === 'wall' && (
@@ -1433,7 +1494,7 @@ export const App: React.FC = () => {
           state={state}
           inherited={ngPlus.heirloomEquipmentIds}
           onClaimRewards={(msg) => {
-            saveGameToSlot('auto', state);
+            if (!saveGameToSlot('auto', state) && IS_TAPTAP) showToast('自动保存失败，请检查可用空间。');
             setSaveSlots(listSaveSlots());
             setState({ ...state });
             showToast(msg);
@@ -1523,6 +1584,7 @@ export const App: React.FC = () => {
           isReplay={activeStoryModal.isReplay}
           extraLines={activeStoryModal.extraLines}
           onApplyOpeningChoice={(choiceId) => {
+            state.openingOath = OPENING_STORY_CHOICES.find(option => option.id === choiceId)?.label.replace(/^.*?「|」$/g, '');
             if (choiceId === 'passion') {
               for (const p of state.roster) p.morale = Math.min(100, p.morale + 15);
               addManagerAffection(state, 'xiaoxia', 10);
@@ -1546,7 +1608,7 @@ export const App: React.FC = () => {
                 'normal'
               );
               setState(nextSt);
-              saveGameToSlot('auto', nextSt);
+              if (!saveGameToSlot('auto', nextSt) && IS_TAPTAP) showToast('自动保存失败，请检查可用空间。');
               setSaveSlots(listSaveSlots());
               if (appliedRewardText) {
                 audioEngine.playSfx('levelup');
@@ -1732,7 +1794,7 @@ export const App: React.FC = () => {
             onComplete={(summary) => {
               setOpenModal(null);
               setState({ ...state, roster: [...state.roster] });
-              saveGameToSlot('auto', state);
+              if (!saveGameToSlot('auto', state) && IS_TAPTAP) showToast('自动保存失败，请检查可用空间。');
               setSaveSlots(listSaveSlots());
               showToast(summary);
             }}
@@ -1775,7 +1837,7 @@ export const App: React.FC = () => {
               audioEngine.playSfx('levelup');
               setPendingRecruit(null);
               setState({ ...state });
-              saveGameToSlot('auto', state);
+              if (!saveGameToSlot('auto', state) && IS_TAPTAP) showToast('自动保存失败，请检查可用空间。');
               showToast(`🌟 ${res.recruitedName} 正式加盟本校！`);
             } else if (res.error) {
               showToast(res.error);
@@ -1806,8 +1868,8 @@ export const App: React.FC = () => {
                 </div>
                 <div className="item-card" style={{ background: '#eff6ff', fontSize: 12 }}>
                   <div>
-                    对手风格：<b>{rival.style}</b> · 综合战力 <b>{rival.teamRating}</b> · 王牌球速{' '}
-                    <b>{rival.aceVelocity}km/h</b>
+                    对手风格：<b>{rival.style}</b> · 综合战力 <b>{scenarioOpponent(state, rival).teamRating}</b> · 王牌球速{' '}
+                    <b>{scenarioOpponent(state, rival).aceVelocity}km/h</b>
                   </div>
                   <div style={{ color: '#15803d', fontWeight: 700 }}>
                     获胜奖金 ¥{rival.rewardFunds} · 声望 +{rival.rewardReputation}
@@ -1874,10 +1936,18 @@ export const App: React.FC = () => {
             for (const p of state.roster) {
               p.appearance = { ...p.appearance, uniformId: uniId };
             }
-            saveGameToSlot('auto', state);
+            const saved = saveGameToSlot('auto', state);
             setSaveSlots(listSaveSlots());
             setState({ ...state });
-            showToast('👕 全队已换装新战袍！');
+            showToast(!saved && IS_TAPTAP ? '换装已生效，但未能保存。请检查可用空间。' : '👕 全队已换装新战袍！');
+          }}
+          onTrialApply={(game, restored) => {
+            resetSessionUiState();
+            stateRef.current = game;
+            setState(game);
+            setSaveSlots(listSaveSlots());
+            setScreen('campus');
+            showToast(restored ? '已恢复导入前的进度。' : '已导入存档。可在设置中恢复导入前的进度。');
           }}
           onExportSave={() => {
             try {
@@ -1909,12 +1979,22 @@ export const App: React.FC = () => {
             showToast(`✅ 已成功导入【${imported.schoolName}】第${imported.year}学年${imported.month}月存档！`);
           }}
           onSaveSlot={(slotId) => {
-            saveGameToSlot(slotId, state);
+            if (!saveGameToSlot(slotId, state) && IS_TAPTAP) {
+              showToast('手动保存失败，请检查可用空间。');
+              return;
+            }
             setSaveSlots(listSaveSlots());
             showToast('保存成功！');
           }}
           onReturnTitle={() => {
-            saveGameToSlot('auto', state);
+            if (!saveGameToSlot('auto', state) && IS_TAPTAP) {
+              showToast('保存失败，已留在当前游戏。请先备份进度。');
+              return;
+            }
+            if (IS_TAPTAP) {
+              stateRef.current = null;
+              setState(null);
+            }
             setSaveSlots(listSaveSlots());
             resetSessionUiState();
             setScreen('title');
@@ -2036,6 +2116,7 @@ export const App: React.FC = () => {
       {state.graduated && gradReport && (
         <GraduationModal
           state={state}
+          inherited={ngPlus.heirloomEquipmentIds}
           report={gradReport}
           onRomance={() => setOpenModal('date_hub')}
           onArchive={() => setOpenModal('newspaper')}

@@ -1,3 +1,4 @@
+import { scenarioOpponent, adjustIncome } from '../engine/scenarioEngine';
 import { useMemo, useState } from 'react';
 import { PRO_WORLD_TEAMS, proRewardLabel, type ProWorldTeam } from '../data/proWorldTeams';
 import { buildLegendDreamTeamRoster, isProChallengeUnlocked } from '../engine/dynastyEngine';
@@ -32,11 +33,11 @@ export function ProChallengeModal({ state, onBack, onLaunch }: Props) {
             const cleared = state.proChallenge.clearedStageIds.includes(team.id);
             const unlocked = isProChallengeUnlocked(state, team.id);
             return <article key={team.id} className="pro-stage" style={{ borderTopColor: team.color }}>
-              <strong>第 {index + 1} 关 · OVR {team.teamRating}</strong>
+              <strong>第 {index + 1} 关 · OVR {scenarioOpponent(state, team).teamRating}</strong>
               <h3>{team.name}</h3>
               <span>{team.aceName} · {team.aceVelocity} km/h</span>
               <small>{team.style}</small>
-              <p>{proRewardLabel(team)}</p>
+              <p>{proRewardLabel({ ...team, rewardFunds: adjustIncome(state, team.rewardFunds) })}</p>
               <button className="btn btn-sm btn-gold" disabled={!unlocked || !!state.expedition || squad.length < 9}
                 onClick={() => onLaunch(team, dream)}>{cleared ? '💎 再战' : unlocked ? '出战' : eligible ? '需先通过上一关' : '未解锁'}</button>
             </article>;

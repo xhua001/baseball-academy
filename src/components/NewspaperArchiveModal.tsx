@@ -1,3 +1,4 @@
+import { IS_TAPTAP } from '../channel';
 import { useEffect, useRef, useState } from 'react';
 import type { NewspaperIssue } from '../engine/v4GameplayEngine';
 import { HEROINES, HEROINE_IDS } from '../data/heroinesV4';
@@ -108,6 +109,7 @@ export function NewspaperArchiveModal({ issues, onClose }: { issues: NewspaperIs
               <p>{issue.summary}</p>
               <p><b>温知夏专栏</b>　{issue.quote}</p>
               <button className="btn btn-gold" disabled={ready !== issue} onClick={download}>导出头版纪念卡 (PNG)</button>
+              {IS_TAPTAP && <p>如果当前环境不支持下载，可用系统截图保存纪念卡。</p>}
               {error && <p role="alert">{error}</p>}
             </aside>
             <canvas ref={canvas} width={1200} height={930} aria-label={issue.headline} />

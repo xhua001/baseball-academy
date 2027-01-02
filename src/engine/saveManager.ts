@@ -1,3 +1,7 @@
+import { hydrateBonds } from './teammateBondEngine';
+import { hydrateMerchant } from './seasonalMerchantEngine';
+import { hydrateQuestState, uniqueStrings } from './questEngine';
+import { normalizeRules } from './scenarioEngine';
 import { PRO_WORLD_TEAMS } from '../data/proWorldTeams';
 import { getCoachTalentBonuses, hydrateCoachTalents } from './coachTalentEngine';
 import { ensureHonorIdentity, syncHonorWall } from './honorWallStore';
@@ -23,7 +27,7 @@ import { initialFreeDateState, migrateRomanceFromManagers, refreshMonthlyFreeDat
 
 import { hydrateV4GameplayState } from './v4GameplayEngine';
 
-const SAVE_KEY_PREFIX = 'baseball_academy_save_v1_';
+export const SAVE_KEY_PREFIX = 'baseball_academy_save_v1_';
 const NG_PLUS_KEY = 'baseball_academy_ngplus_v1';
 const SETTINGS_KEY = 'baseball_academy_settings_v1';
 
@@ -95,6 +99,9 @@ function hydrateDynasty(state: GameState) {
 
 export function hydrateLoadedState(state: GameState): GameState | null {
   if (!state || !Array.isArray(state.roster)) return null;
+  normalizeRules(state);
+  state.dailySupplyClaimedDates = uniqueStrings(state.dailySupplyClaimedDates);
+  state.scenarioBadges = uniqueStrings(state.scenarioBadges);
   hydrateDynasty(state);
   const defaults = createInitialManagers();
   const managers = { ...defaults, ...state.managers };
@@ -174,9 +181,8 @@ export function hydrateLoadedState(state: GameState): GameState | null {
     state.lineupPresets = createDefaultLineupPresets(state.roster);
     state.activeLineupPresetIdx = 0;
   }
-  if (!state.chemistryPairs || typeof state.chemistryPairs !== 'object') {
-    state.chemistryPairs = {};
-  }
+  state.chemistryPairs = Object.fromEntries(Object.entries(state.chemistryPairs ?? {})
+    .filter(([, xp]) => Number.isFinite(xp) && xp >= 0));
   if (!Array.isArray(state.completedCampKeys)) {
     state.completedCampKeys = [];
   }
@@ -212,6 +218,9 @@ export function hydrateLoadedState(state: GameState): GameState | null {
   state.expeditionProgress ??= {};
   state.awardHistory = Array.isArray(state.awardHistory) ? state.awardHistory.filter(a => a && a.id) : [];
   ensureHonorIdentity(state);
+  hydrateBonds(state);
+  hydrateMerchant(state);
+  state.quests = hydrateQuestState(state);
   return state;
 }
 

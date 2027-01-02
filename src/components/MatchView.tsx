@@ -1,7 +1,7 @@
 import { RivalBadge } from './RivalBadge';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { shouldShowHomeRunPortrait, type MatchCutinEvent } from '../engine/animationV4';
-import { MatchCutinOverlay } from './MatchCutinOverlay';
+import { MatchCutinOverlay, PairBanner } from './MatchCutinOverlay';
 import { getCoachTalentBonuses } from '../engine/coachTalentEngine';
 import { ClutchDuelMinigame } from './ClutchDuelMinigame';
 import { MatchBoxScoreModal } from './MatchBoxScoreModal';
@@ -61,6 +61,13 @@ export const MatchView: React.FC<Props> = ({
   const { zoneTurns, cheerMaxTriggers } = getCoachTalentBonuses(gameState);
   const [showRivalFaceOff, setShowRivalFaceOff] = useState(!reducedMotion && !!rivalChar);
   const [cutin, setCutin] = useState<MatchCutinEvent | null>(null);
+  const [pairs, setPairs] = useState(initialMatch.pairCallouts);
+  const pairHidden = !!(cutin || showRivalFaceOff || hrOverlay || fastballOverlay || match.pausedForClutch || match.clutchDuel);
+  useEffect(() => {
+    if (!pairs?.length || pairHidden) return;
+    const timer = window.setTimeout(() => setPairs(undefined), 1700);
+    return () => window.clearTimeout(timer);
+  }, [pairs, pairHidden]);
   const dismissCutin = useCallback(() => setCutin(null), []);
   const cutinKey = useRef(0);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -68,6 +75,7 @@ export const MatchView: React.FC<Props> = ({
   matchRef.current = match;
 
   const presentPlay = (next: MatchState) => {
+    if (next.pairCallouts?.length) setPairs(next.pairCallouts);
     const anim = next.lastPlayAnim;
     // Prompts and intentional walks can retain the previous play's animation.
     const newPlay = anim !== matchRef.current.lastPlayAnim && !next.pausedForClutch && !next.clutchDuel;
@@ -228,7 +236,9 @@ export const MatchView: React.FC<Props> = ({
   const proMatch = match.rival.proWorldAce;
   const firstClear = proMatch && match.playerWon &&
     !gameState.proChallenge.clearedStageIds.some(id => id === match.rival.id);
-  const resultMessage = proMatch
+  const resultMessage = match.rival.dailyChallengeDate
+    ? match.playerWon ? '每日残局通关！结算后可在校园领取今日补给。' : '本次未通关，返回后可再次挑战。'
+    : proMatch
     ? firstClear ? '💎 首次制霸！领取职业殿堂奖励。'
       : match.playerWon ? '再次获胜！首通奖励已领取。' : '本次挑战未过关，可以再次挑战。'
     : match.playerWon ? '🎉 胜利属于我们！点击右侧结算奖励！' : '💪 虽败犹荣，积累经验回去继续特训！';
@@ -372,6 +382,7 @@ export const MatchView: React.FC<Props> = ({
             aria-label="比赛球场，显示投打双方、守备位置和垒上跑者"
             style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' }}
           />
+          {!!pairs?.length && !pairHidden && <PairBanner pairs={pairs} roster={gameState.roster} reduced={reducedMotion} />}
           {match.duelDisplay && !cutin && !hrOverlay && !fastballOverlay && (
             <div key={match.duelDisplay.sequence} className={`duel-flash${reducedMotion ? '' : ' animate'}`}>
               {match.duelDisplay.player}
@@ -575,7 +586,7 @@ export const MatchView: React.FC<Props> = ({
           )}
           {match.finished && (
             <button className="btn btn-gold" onClick={() => onFinishMatch(match)}>
-              {proMatch ? firstClear ? '💎 领取首通奖励' : '结束挑战' : '🏆 结算比赛奖励并返回校园'}
+              {match.rival.dailyChallengeDate ? '结算每日残局' : proMatch ? firstClear ? '💎 领取首通奖励' : '结束挑战' : '🏆 结算比赛奖励并返回校园'}
             </button>
           )}
         </div>

@@ -1,3 +1,5 @@
+import { SCENARIOS } from '../data/questsAndScenarios';
+import { GraduationYearbookModal } from './GraduationYearbookModal';
 import { PRO_WORLD_TEAMS } from '../data/proWorldTeams';
 import { useState } from 'react';
 import { CUPS, getHonorWall, totalHonors, type CupId } from '../engine/honorWallStore';
@@ -25,8 +27,10 @@ const exhibits = ['冠军奖杯', '年度大赏', '探险与传家宝', '🎖️
 
 export function HonorWallModal({ state, inherited, onClaimRewards, onClose }: Props) {
   const [tab, setTab] = useState(0);
+  const [yearbook, setYearbook] = useState(false);
   const [achFilter, setAchFilter] = useState<'all' | AchievementCategory>('all');
   const [, setRefreshTick] = useState(0);
+  if (state && yearbook) return <GraduationYearbookModal state={state} inherited={inherited} onClose={() => setYearbook(false)} />;
   const wall = getHonorWall(state, inherited);
   const achEval = evaluateAchievements(state, inherited);
   const unlockedSet = new Set(achEval.store.unlockedIds);
@@ -34,11 +38,13 @@ export function HonorWallModal({ state, inherited, onClaimRewards, onClose }: Pr
   const unclaimedCount = state
     ? achEval.store.unlockedIds.filter((id) => !claimedSet.has(id)).length
     : 0;
+  const jerseys = wall.retiredJerseys.filter(j => !state || j.school === state.schoolName);
   const runs = [...new Set(wall.awards.map(a => a.run))].reverse();
   return <div className="modal-backdrop honors-backdrop" onClick={onClose}>
     <section className="modal-panel honors-panel" role="dialog" aria-modal="true" aria-label="学院荣誉墙" onClick={e => e.stopPropagation()}>
       <header>
         <h2>🏛️ 学院荣誉墙 · {totalHonors(wall)}</h2>
+        {state && <button className="btn btn-sm" onClick={() => setYearbook(true)}>📖 毕业纪念册</button>}
         <button className="btn btn-sm" onClick={onClose}>关闭</button>
       </header>
       <nav aria-label="荣誉展区">
@@ -47,6 +53,14 @@ export function HonorWallModal({ state, inherited, onClaimRewards, onClose }: Pr
       </nav>
       <div className="modal-body" key={tab}>
         {tab === 0 && <>
+          <h3>🏅 永久退役球衣 · {jerseys.length}{state && '/6'}</h3>
+          {!jerseys.length && <p>在校友名册为综合 ≥90 或获年度大奖的毕业生退役球衣。</p>}
+          <div className="honors-shelf">
+            {jerseys.map(j => <article key={j.school + ':' + j.jerseyNumber} className="lit">
+              <div>👕 #{j.jerseyNumber}</div><strong>{j.playerName} · {j.position}</strong>
+              <small>{j.school} · 第 {j.retiredYear} 年</small><small>OVR {j.ovr} · {j.titleSummary}</small>
+            </article>)}
+          </div>
           <h3>💎 职业殿堂制霸{wall.legendTitleUnlocked && ' · 世界棒球传奇名校'}</h3>
           <div className="honors-shelf dynasty-diamonds">
             {PRO_WORLD_TEAMS.map((team, i) => {
@@ -57,6 +71,16 @@ export function HonorWallModal({ state, inherited, onClaimRewards, onClose }: Pr
               </article>;
             })}
           </div>
+          <h3>剧本毕业 · 最高挑战星级</h3>
+          <div className="honors-shelf">
+            {SCENARIOS.map(({ id, name }) => {
+              const stars = wall.scenarioMastery[id];
+              return <article key={id} className={stars === undefined ? '' : 'lit'}>
+                <strong>{name}</strong><small>{stars === undefined ? '尚未毕业' : stars ? '★'.repeat(stars) : '已毕业'}</small>
+              </article>;
+            })}
+          </div>
+          {wall.scenarioBadges.length > 0 && <p>🏅 {wall.scenarioBadges.join(' · ')}</p>}
           <h3>校史冠军</h3>
           <div className="honors-shelf">
             {(Object.keys(CUPS) as CupId[]).map(id => {

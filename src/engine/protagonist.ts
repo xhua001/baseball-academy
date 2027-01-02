@@ -1,3 +1,5 @@
+import { personalityForId } from './teammateBondEngine';
+import { getActiveEquipmentSets } from '../data/equipmentSets';
 import { getCoachTalentBonuses } from './coachTalentEngine';
 import {
   AppearanceConfig,
@@ -166,23 +168,21 @@ export function createProtagonist(config: ProtagonistConfig): Player {
   };
 }
 
-function randomInt(min: number, max: number): number {
-  return Math.floor(Math.random() * (max - min + 1)) + min;
-}
-
 export function generateTeammate(
   id: string,
   position: Position,
   grade: 1 | 2 | 3,
   reputation: number,
-  uniformId: string
+  uniformId: string,
+  random = Math.random
 ): Player {
+  const randomInt = (min: number, max: number) => Math.floor(random() * (max - min + 1)) + min;
   const surname = ROOKIE_SURNAMES[randomInt(0, ROOKIE_SURNAMES.length - 1)];
   const given = ROOKIE_GIVEN_NAMES_MALE[randomInt(0, ROOKIE_GIVEN_NAMES_MALE.length - 1)];
 
   const repBonus = Math.min(24, Math.floor(reputation / 7));
   const gradeBonus = (grade - 1) * 5;
-  const isSR = Math.random() < 0.2 + reputation / 350;
+  const isSR = random() < 0.2 + reputation / 350;
   const rarity = isSR ? 'SR' : 'R';
   const rarityBonus = isSR ? 8 : 0;
   const base = 36 + repBonus + gradeBonus + rarityBonus;
@@ -192,12 +192,13 @@ export function generateTeammate(
     hairStyle: randomInt(0, 7),
     hairColor: HAIR_COLORS[randomInt(0, HAIR_COLORS.length - 1)],
     eyeStyle: randomInt(0, 3),
-    accessory: Math.random() < 0.22 ? randomInt(1, 3) : 0,
+    accessory: random() < 0.22 ? randomInt(1, 3) : 0,
     uniformId: uniformId || UNIFORMS[0].id,
   };
 
   return {
     id,
+    personality: personalityForId(id),
     name: `${surname}${given}`,
     gender: 'male',
     grade,
@@ -243,7 +244,7 @@ export function generateTeammate(
   };
 }
 
-export function createInitialRoster(protagonist: Player): Player[] {
+export function createInitialRoster(protagonist: Player, random = Math.random): Player[] {
   const roster: Player[] = [protagonist];
   const remainingPositions = ALL_POSITIONS.filter(
     (p) => p !== protagonist.position
@@ -257,7 +258,7 @@ export function createInitialRoster(protagonist: Player): Player[] {
       pos,
       grade,
       0,
-      protagonist.appearance.uniformId
+      protagonist.appearance.uniformId, random
     );
     roster.push(p);
   });
@@ -269,7 +270,7 @@ export function createInitialRoster(protagonist: Player): Player[] {
       'P',
       1,
       0,
-      protagonist.appearance.uniformId
+      protagonist.appearance.uniformId, random
     )
   );
   roster.push(
@@ -278,7 +279,7 @@ export function createInitialRoster(protagonist: Player): Player[] {
       'LF',
       1,
       0,
-      protagonist.appearance.uniformId
+      protagonist.appearance.uniformId, random
     )
   );
 
@@ -364,7 +365,8 @@ export function assignDefaultLineup(roster: Player[]): void {
 export function getEffectiveStats(
   player: Player,
   equipmentStars?: Record<string, number>,
-  state?: GameState
+  state?: GameState,
+  physicalVelocity = false
 ): PlayerStats {
   const s: PlayerStats = { ...player.stats };
   for (const eqId of new Set(player.equipmentIds)) {
@@ -386,6 +388,11 @@ export function getEffectiveStats(
       else if (eq.slot === 'cleats') s.speed += 4;
       else if (eq.slot === 'charm') s.stamina += 4;
     }
+  }
+  const sets = getActiveEquipmentSets(player);
+  for (const [key, value] of Object.entries(sets.statBonus)) {
+    if (physicalVelocity && key === 'velocity') continue; // Radar excludes temporary resonance.
+    s[key as keyof PlayerStats] += value;
   }
   const aptGrade = player.positionAptitudes?.[player.position] ?? 'S';
   const aptMult = getAptitudeDefenseMultiplier(aptGrade);

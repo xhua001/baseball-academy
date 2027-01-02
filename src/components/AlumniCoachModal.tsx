@@ -3,6 +3,7 @@ import type { GameState } from '../engine/types';
 import { getAlumniMonthlyBonus, runAlumniMentorship, setAlumniGuestCoaches } from '../engine/dynastyEngine';
 import { getPlayerOverall } from '../engine/protagonist';
 import { TRAITS } from '../data/traits';
+import { canRetireJersey, retireAlumniJersey } from '../engine/teammateBondEngine';
 import { AWARDS } from '../engine/awardsEngine';
 
 interface Props { state: GameState; onBack: () => void; onChange: () => void }
@@ -14,6 +15,11 @@ export function AlumniCoachModal({ state, onChange, onBack }: Props) {
   const [mentor, setMentor] = useState('');
   const [message, setMessage] = useState('');
   const [year, setYear] = useState(0);
+  const [honoree, setHonoree] = useState('');
+  const [number, setNumber] = useState(0);
+  const jerseys = state.retiredJerseys ?? [];
+  const eligible = alumniRoster.filter(a => (!year || a.graduationYear === year) && canRetireJersey(state, a.player.id));
+  const candidate = eligible.find(a => a.player.id === honoree)?.player;
   const hired = alumniRoster.filter(a => guestCoachIds.includes(a.player.id));
   const teacher = hired.find(a => a.player.id === mentor) ?? hired[0];
   const used = mentorshipUsedYear === state.year;
@@ -31,6 +37,28 @@ export function AlumniCoachModal({ state, onChange, onBack }: Props) {
           </select>
         </div>
         {!alumniRoster.length && <p>进入百年王朝后，毕业球员将回到这里。每学年可邀请一位在聘教练传授绝技。</p>}
+        {!!alumniRoster.length && <div className="retire-form">
+          <strong>🏅 永久退役球衣 · {jerseys.length}/6</strong>
+          <small>综合 ≥90 或获得年度大奖 · 同位置训练经验 +8%，属性上限 +1</small>
+          {jerseys.length < 6 && <>
+            <select aria-label="退役校友" value={candidate?.id ?? ''} onChange={e => setHonoree(e.target.value)}>
+              <option value="">{eligible.length ? '选择传奇校友' : '暂无符合条件的校友'}</option>
+              {eligible.map(({ player }) => <option key={player.id} value={player.id}>{player.name} · {player.position}</option>)}
+            </select>
+            <select aria-label="永久背号" value={number} onChange={e => setNumber(Number(e.target.value))}>
+              <option value={0}>选择背号</option>
+              {Array.from({ length: 99 }, (_, i) => i + 1).map(n =>
+                <option key={n} value={n} disabled={jerseys.some(j => j.jerseyNumber === n)}>#{n}</option>)}
+            </select>
+            <button className="btn btn-sm btn-gold" disabled={!candidate || !number} onClick={() => {
+              if (!candidate) return;
+              const result = retireAlumniJersey(state, candidate.id, number);
+              setMessage(result.message);
+              setNumber(0);
+              if (result.ok) { setHonoree(''); onChange(); }
+            }}>永久退役{candidate && !!number && ' · ' + candidate.name + ' #' + number}</button>
+          </>}
+        </div>}
         <div className="dynasty-grid">
           {[...alumniRoster].reverse().filter(a => !year || year === a.graduationYear).map(({ player: p, graduationYear }) => {
             const active = guestCoachIds.includes(p.id);

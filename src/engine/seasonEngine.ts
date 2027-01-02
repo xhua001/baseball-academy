@@ -1,3 +1,8 @@
+import { hydrateBonds, maybeTriggerLockerSkit, personalityForId } from './teammateBondEngine';
+import { refreshSeasonalMerchant } from './seasonalMerchantEngine';
+import { getActiveEquipmentSets } from '../data/equipmentSets';
+import { emptyQuestState, recordQuestProgress, refreshMonthlyCommissions } from './questEngine';
+import { initializeScenario, inviteComedy, resolveComedy, settleRevivalDeadline, unlockBadge, hasModifier, scenarioOpponent } from './scenarioEngine';
 import { applyHonorWallBenefits, createHonorRunId, getHonorWallBenefits } from './honorWallStore';
 import { getWeatherForMonth } from './graduationEngine';
 export { computeGraduationReport, finishGraduation, getWeatherForMonth } from './graduationEngine';
@@ -45,7 +50,7 @@ import {
   computeMonthlySponsorSummary,
   tickActivityCooldowns,
 } from './managementEngine';
-import { addConsumableToInventory, getStatCapsForPlayer, grantPlayerExp, growStat } from './progressionEngine';
+import { addConsumableToInventory, getStatCapsForPlayer, grantTrainingExp, growStat } from './progressionEngine';
 import { assignRosterArtwork } from './portraitAssignment';
 import { createInitialStoryState } from './storyEngine';
 import {
@@ -67,10 +72,15 @@ import { createInitialV4GameplayState, isAllStarWeekendReady, recordNewspaperIss
 export function createNewGameState(
   schoolName: string,
   protagonistConfig: ProtagonistConfig,
-  ngPlus?: NewGamePlusData | null
+  ngPlus?: NewGamePlusData | null,
+  random = Math.random
 ): GameState {
   const protagonist = createProtagonist(protagonistConfig);
-  const roster = createInitialRoster(protagonist);
+  const roster = createInitialRoster(protagonist, random);
+  if (protagonistConfig.scenarioId === 'club_revival') {
+    roster.splice(10);
+    assignDefaultLineup(roster);
+  }
   for (const p of roster) {
     p.positionAptitudes = generatePositionAptitudes(p.position, p.secondaryPositions);
     p.pitches = createStarterPitches(p.position);
@@ -98,6 +108,9 @@ export function createNewGameState(
   const managers = createInitialManagers();
   const state: GameState = {
     version: 4,
+    scenarioId: protagonistConfig.scenarioId,
+    challengeModifiers: protagonistConfig.challengeModifiers,
+    quests: emptyQuestState(), scenarioBadges: [], dailySupplyClaimedDates: [],
     dynasty: { enabled: false, dynastyYear: 0, alumniRoster: [], guestCoachIds: [],
       mentorshipUsedYear: 0, draftCompletedYear: 0, pendingDraftProspects: [] },
     proChallenge: { clearedStageIds: [], legendTitleUnlocked: false },
@@ -169,7 +182,14 @@ export function createNewGameState(
     completedCampKeys: [],
   };
 
+  initializeScenario(state);
+  hydrateBonds(state);
+  state.seasonalMerchant = null;
+  if (protagonist.isEasterEggSSR && state.scenarioId !== 'standard' && state.scenarioId !== 'trick_pitch') {
+    state.newsTicker[0] = '🌟 传说级 SSR 双刀流王牌【华堂堂】入学，获赠巅峰四件套装备！';
+  }
   recomputeCombos(state);
+  refreshMonthlyCommissions(state, random);
   return state;
 }
 
@@ -271,9 +291,10 @@ export function advanceOneMonth(state: GameState): {
         bonuses.fatigueRecoveryMult
     );
     p.fatigue = Math.max(0, p.fatigue - recovery);
-    grantPlayerExp(p, 25 + coaches.exp);
+    grantTrainingExp(state, p, 25 + coaches.exp);
   }
 
+  settleRevivalDeadline(state, events);
   // Reset monthly flags
   state.matchThisMonthDone = false;
   state.completedPeriodsThisMonth = [];
@@ -290,6 +311,8 @@ export function advanceOneMonth(state: GameState): {
   }
 
   // 3. Advance calendar
+  state.pendingLockerSkit = null;
+  state.seasonalMerchant = null;
   state.totalMonthsElapsed += 1;
   state.dayProgress = 0;
 
@@ -343,6 +366,10 @@ export function advanceOneMonth(state: GameState): {
 
   state.freeDateState = refreshMonthlyFreeDateActions(state).freeDateState;
   state.weather = getWeatherForMonth(state.month);
+  refreshMonthlyCommissions(state);
+  inviteComedy(state, events);
+  refreshSeasonalMerchant(state);
+  maybeTriggerLockerSkit(state);
 
   // 4. Scheduled Annual Events!
   // 4月：校运会
@@ -366,14 +393,16 @@ export function advanceOneMonth(state: GameState): {
 
   // 11月期中 & 6月期末考试
   if (state.month === 11 || state.month === 6) {
+    const passMark = hasModifier(state, 'mod_strict_exam') ? 68 : 45;
     const failedPlayers: Player[] = [];
     for (const p of state.roster) {
-      if (getEffectiveStats(p, state.equipmentStars, state).study < 45 && !p.traits.includes('honor_student')) {
+      if (getEffectiveStats(p, state.equipmentStars, state).study < passMark && !p.traits.includes('honor_student') && !getActiveEquipmentSets(p).examImmunity) {
         p.suspendedMonths = 1;
         failedPlayers.push(p);
       }
     }
     if (failedPlayers.length === 0) {
+      if (state.month === 11) recordQuestProgress(state, {}, 'midterm');
       state.reputation += 8;
       events.push({
         id: `exam_pass_${state.totalMonthsElapsed}`,
@@ -409,7 +438,7 @@ export function advanceOneMonth(state: GameState): {
   if (tour) {
     state.activeBracket = createKoshienBracket(state, tour.type);
     const firstRival =
-      getCurrentKoshienRival(state.activeBracket)?.rival || tour.rival;
+      scenarioOpponent(state, getCurrentKoshienRival(state.activeBracket)?.rival || tour.rival);
     events.push({
       id: `tour_invite_${state.totalMonthsElapsed}`,
       type: 'tournament_invite',
@@ -443,6 +472,7 @@ export function advanceOneMonth(state: GameState): {
     state.newsTicker.unshift(invite);
     events.find(event => event.type === 'exam')?.body.push(invite);
   }
+  state.newsTicker.splice(12);
   return { events, reachedGraduation: false };
 }
 
@@ -451,6 +481,10 @@ export function applyRandomEventChoice(
   actionId: string
 ): { leveledUpManager?: { id: string; level: 2 | 3 | 4 | 5 } } {
   const [evId, idxStr] = actionId.split(':');
+  if (evId === 'comedy') {
+    resolveComedy(state, Number(idxStr));
+    return {};
+  }
   const ev = RANDOM_EVENTS.find((e) => e.id === evId);
   const choice = ev?.choices[Number(idxStr)];
   if (!choice) return {};
@@ -505,11 +539,11 @@ export function trainPlayerWithPoints(
   p.fatigue = Math.min(100, p.fatigue + getTrainingFatigue(state, 12));
   const { statCap: cap, velCap } = getStatCapsForPlayer(p, state);
 
-  const expRes = grantPlayerExp(p, 35);
+  const expRes = grantTrainingExp(state, p, 35);
   const lvNote =
     expRes.levelsGained > 0
       ? ` · 升级至 Lv.${p.level}（+${expRes.growthPointsGained}成长点）`
-      : ' · EXP +35';
+      : ' · EXP +' + expRes.exp;
 
   if (ptType === 'batting') {
     p.stats.power = growStat(p.stats.power, 4, cap);
@@ -797,6 +831,12 @@ export function createKoshienBracket(
     { home: pickPractice(26), away: pickPractice(25) },
   ];
 
+  if (state.scenarioId === 'dynasty_target') {
+    // Swap the seed into our first round without duplicating it in the bracket.
+    const opponent = r1Pairs[12].home!;
+    r1Pairs[12].home = r1Pairs[0].away;
+    r1Pairs[0].away = opponent;
+  }
   const nodes: BracketMatchNode[] = [];
   for (let i = 0; i < 16; i++) {
     const pair = r1Pairs[i];
@@ -927,9 +967,12 @@ export function advanceKoshienBracket(
   }
 
   state.hasAdvancedKoshien = true;
+  if (curRound === 2) recordQuestProgress(state, {}, 'quarterfinal');
 
   if (curRound === 5) {
     bracket.status = 'champion';
+    if (state.scenarioId === 'dynasty_target') unlockBadge(state, '豪门卫冕');
+    if (state.scenarioId === 'club_revival') unlockBadge(state, '废部奇迹');
     state.matchThisMonthDone = true;
     state.championshipsCount += 1;
     const finalOpp = playerNode?.awayName || '全国强敌';
@@ -1040,6 +1083,7 @@ export function recruitPlayerFromRival(
   if (state.proChallenge.clearedStageIds.includes('pro_mlb')) {
     recruited.statCapBonus = (recruited.statCapBonus ?? 0) + 3;
   }
+  recruited.personality = personalityForId(recruited.id);
   state.roster.push(recruited);
   assignRosterArtwork(state.roster);
   state.newsTicker.unshift(

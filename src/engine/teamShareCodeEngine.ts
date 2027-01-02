@@ -1,3 +1,5 @@
+import { recordQuestProgress } from './questEngine';
+import { adjustIncome } from './scenarioEngine';
 import { buildLegendDreamTeamRoster } from './dynastyEngine';
 import { UNIFORMS } from '../data/traits';
 import { getEffectiveStats, getPlayerOverall, getTeamRating } from './protagonist';
@@ -357,6 +359,7 @@ export function applyAsyncChallengeRewards(
     };
   }
   state.asyncChallengeWins = (state.asyncChallengeWins ?? 0) + 1;
+  recordQuestProgress(state, { challengeWins: 1 });
   recordAsyncChallengeWin();
 
   const monthKey = `Y${state.year}M${state.month}`;
@@ -373,7 +376,7 @@ export function applyAsyncChallengeRewards(
   }
 
   state.asyncChallengeRewardsUsedThisMonth = used + 1;
-  const fundsGain = clampNum(300 + snapshot.rating * 5, 400, 900);
+  const fundsGain = adjustIncome(state, clampNum(300 + snapshot.rating * 5, 400, 900));
   const forgeGain = snapshot.rating >= 90 ? 2 : 1;
   const ptsGain = snapshot.rating >= 90 ? 12 : 8;
   state.funds += fundsGain;

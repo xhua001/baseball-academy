@@ -53,6 +53,7 @@ export function grantEquipment(state: GameState, id: string, count = 1) {
 }
 
 export function equipmentLock(state: GameState, eq: EquipmentDef): string {
+  if (eq.rarity === 'SSR' && state.challengeModifiers?.includes('mod_no_ssr_shop')) return '平民铁军 · 禁购 SSR';
   if (!eq.cost) return eq.description.split(' · ')[0];
   if (state.reputation >= (eq.unlockReputation ?? 0)) return '';
   const conditions = ['学院声望 ≥ ' + eq.unlockReputation];

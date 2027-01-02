@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { currentPairs, PAIR_COMBOS } from '../engine/teammateBondEngine';
 import { GameState, Player, Position } from '../engine/types';
 import {
   FIELD_POSITIONS,
@@ -150,6 +151,10 @@ export const FieldLineupBoard: React.FC<Props> = ({ roster, state, onUpdateRoste
           </div>
           {chem && (
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 11 }}>
+              {state && currentPairs(state).map(pair =>
+                <span key={pair.id} className={'badge ' + (pair.chemistry >= 60 ? 'badge-ssr' : 'badge-r')}>
+                  {PAIR_COMBOS[pair.id]} · {pair.chemistry >= 60 ? '已激活' : pair.chemistry + '/60'}
+                </span>)}
               {chem.battery && (
                 <span className="badge badge-sr">
                   🤝 投捕 Lv.{chem.battery.level} (控球+{chem.battery.controlBonus})

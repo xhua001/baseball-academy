@@ -10,6 +10,8 @@ import {
 import { confessionCg, dateCg } from '../data/romanceGallery';
 import { GalgameStage, Portrait } from './GalgameStage';
 import { StoryDialogModal, type PersonalScene } from './StoryDialogModal';
+import { DateMinigamePanel } from './DateMinigamePanel';
+import { applyDateMinigameResult } from '../engine/yearbookAndDateEngine';
 
 const spots: Record<DateLocationId, [PersonalScene['weather'], string, string, string, string]> = {
   wutong_cafe: ['leaves', '在杯垫背面交换秘密', '我写的是，今天想再多坐一会儿。', '挑战拉花棒球', '这颗球的缝线都化了！快拍下来！'],
@@ -40,6 +42,7 @@ export function DateHubModal({ state, settings, onSettings, onChange, onClose }:
     HEROINE_IDS.find(h => triggerHeroineChapter(state, h) === 5) ??
     HEROINE_IDS.find(h => triggerHeroineChapter(state, h)) ?? 'xiaoxia');
   const [gifts, setGifts] = useState(false);
+  const [invitation, setInvitation] = useState<typeof LOCATIONS[number]>();
   const [notice, setNotice] = useState('');
   const [scene, setScene] = useState<{ story: PersonalScene; confession?: boolean; resolve: (choice: number) => GameState }>();
   const profile = HEROINES[id];
@@ -65,12 +68,16 @@ export function DateHubModal({ state, settings, onSettings, onChange, onClose }:
     setGifts(false);
   }
 
-  function invite(place: typeof spot) {
+  function invite(place: typeof spot, won: boolean, skipped: boolean) {
+    setInvitation(undefined);
     const [weather, listen, quiet, play, bright] = spots[place.id];
-    const outcomes = (['listen', 'play'] as const).map(style => performDateAction(state, id, place.id, style));
+    const outcomes = (['listen', 'play'] as const).map(style => {
+      const base = performDateAction(state, id, place.id, style);
+      return base === state ? state : applyDateMinigameResult(base, id, won, skipped);
+    });
     setScene({
       story: {
-        id, title: place.name, bg: place.bg, weather, voiceCue: 'date',
+        id, title: place.name, bg: place.bg, weather, voiceCue: won || skipped ? 'date' : undefined,
         lines: [
           { text: place.description, expression: 'normal', speaker: 'narrator' },
           { text: place.preferred.includes(id) ? '你怎么知道我最喜欢这里？' : '难得有一个空闲的周末，今天听你的！', expression: 'happy' },
@@ -102,6 +109,9 @@ export function DateHubModal({ state, settings, onSettings, onChange, onClose }:
       resolve: index => applyChapterChoice(state, id, number, index),
     });
   }
+
+  if (invitation) return <DateMinigamePanel state={state} settings={settings} id={id} place={invitation}
+    onFinish={(won, skipped) => invite(invitation, won, skipped)} />;
 
   if (scene) return <StoryDialogModal scene={scene.story} state={state} settings={settings} onSettings={onSettings}
     onCancel={() => setScene(undefined)} onComplete={index => {
@@ -154,7 +164,7 @@ export function DateHubModal({ state, settings, onSettings, onChange, onClose }:
                   <small>¥{gift.cost} {route.giftedIds.includes(gift.id) && ' · 已送过'}</small>
                 </button>) : LOCATIONS.map(place => {
                   const lock = dateRestriction(state, id, place.id);
-                  return <button key={place.id} disabled={!free || !!lock} onClick={() => invite(place)}>
+                  return <button key={place.id} disabled={!free || !!lock} onClick={() => setInvitation(place)}>
                     {place.name} {place.preferred.includes(id) && '♥'}
                     <small>{lock || place.description}</small>
                   </button>;

@@ -1,3 +1,4 @@
+import { scenarioOpponent, adjustIncome } from '../engine/scenarioEngine';
 import { RivalBadge } from './RivalBadge';
 import React, { useMemo, useState } from 'react';
 import {
@@ -306,7 +307,7 @@ export const ScheduleBoard: React.FC<ScheduleBoardProps> = ({
                         {r.name} <small style={{ color: '#64748b' }}>({r.region})</small> <RivalBadge school={r.id} />
                       </b>
                       <span>
-                        战力{r.teamRating} · {r.aceVelocity}km · ¥{r.rewardFunds} · {ptSummary}
+                        战力{scenarioOpponent(state, r).teamRating} · {scenarioOpponent(state, r).aceVelocity}km · ¥{adjustIncome(state, r.rewardFunds)} · {ptSummary}
                       </span>
                     </button>
                   );

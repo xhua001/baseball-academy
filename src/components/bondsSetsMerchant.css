@@ -1,0 +1,48 @@
+.persona-tag, .set-tag summary {
+  display: inline-block; background: #e1eef8; color: #164568; border-radius: 6px;
+  padding: 2px 5px; font-size: 11px; font-weight: 800; line-height: 1.35;
+}
+.set-tag summary { display: list-item; cursor: pointer; width: fit-content; margin: 3px 0; }
+.set-tag[data-lit=true] summary { background: #c8f6d8; color: #145336; }
+.resonance { padding: 6px; margin: 4px 0; border-left: 3px solid #f9ce72; background: #13324d; color: #ffe5a8; }
+.resonance small, .pair-banner small { display: block; color: #eff9ff; }
+.merchant-lantern {
+  background: linear-gradient(#fff2b5,#f9c451); border: 2px solid #8b501a; border-radius: 10px;
+  color: #67330f; font-weight: 900; padding: 7px; box-shadow: 0 2px 0 #623115; cursor: pointer;
+}
+.merchant-panel.modal-panel, .bonds-panel.modal-panel {
+  width: min(610px, 94vw); max-height: 92dvh; color: #19344e; background: #fffaf0;
+}
+.merchant-panel .modal-header { background: #60361c; color: #ffe1a1; }
+.merchant-panel [role=status] { color: #87501d; font-weight: 700; margin-bottom: 8px; }
+.merchant-grid, .locker-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.merchant-grid article, .retire-form {
+  display: flex; gap: 6px; padding: 10px; color: #533312; background: #fff1ce;
+  border: 1px solid #c69a58; border-radius: 10px; font-size: 13px;
+}
+.merchant-grid article { flex-direction: column; }
+.merchant-grid button { margin-top: auto; }
+.merchant-grid select, .retire-form select { min-width: 0; max-width: 100%; font: inherit; padding: 4px; color: #223856; }
+.retire-form { flex-wrap: wrap; align-items: center; margin: 8px 0; }
+.locker-pair > div { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 5px; }
+.locker-pair .btn { display: block; white-space: normal; font-size: 13px; }
+.locker-pair small { display: block; font-weight: 500; margin-top: 3px; }
+.pair-banner {
+  position: absolute; inset: 8% 0 auto; display: flex; flex-wrap: wrap; justify-content: center;
+  gap: 3px; z-index: 3; pointer-events: none;
+}
+.pair-banner > div {
+  display: flex; align-items: center; gap: 5px; padding: 3px 6px; text-align: center; color: #ffdf80;
+  font-size: 13px; font-weight: 900; line-height: 1.3; background: linear-gradient(110deg,#173754,#112037f5);
+  border: 1px solid #e3b455; border-radius: 22px; box-shadow: 0 3px 10px #10243950;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pair-slide { animation: pair-in .24s ease-out; }
+  @keyframes pair-in { from { transform: translateY(-10px); opacity: 0; } }
+}
+@media (max-height: 480px) {
+  .merchant-panel .modal-body, .bonds-panel .modal-body { padding: 8px; overflow-y: auto; }
+  .merchant-grid article { gap: 3px; padding: 6px; }
+  .merchant-lantern { padding: 4px; font-size: 12px; }
+  .gear-desk:has(.resonance) aside { position: static; }
+}

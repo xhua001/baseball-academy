@@ -1,0 +1,164 @@
+.trial-welcome,
+.trial-overlay {
+  --trial-ink: #273248;
+  --trial-red: #983c32;
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  isolation: isolate;
+  padding: calc(14px + var(--safe-top)) calc(20px + var(--safe-right))
+           calc(18px + var(--safe-bottom)) calc(20px + var(--safe-left));
+  background: #10273f;
+  color: var(--trial-ink);
+}
+.trial-welcome {
+  justify-content: flex-start;
+  padding-left: max(6vw, calc(18px + var(--safe-left)));
+}
+.trial-ballpark {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  object-fit: cover;
+  object-position: 58% 50%;
+}
+.trial-overlay {
+  z-index: 1100;
+  background: rgba(11, 31, 50, .75);
+}
+.trial-sheet {
+  width: min(100%, 740px);
+  max-height: 100%;
+  background: #fff6e2;
+  border: 2px solid var(--trial-ink);
+  border-top: 7px solid #d86153;
+  border-radius: 3px 16px 3px 3px;
+  box-shadow: 5px 6px 0 rgba(39, 50, 72, .83);
+  font-size: 15px;
+  line-height: 1.65;
+}
+.trial-card {
+  overflow-y: auto;
+  width: min(100%, 480px);
+  padding: clamp(18px, 3vw, 34px);
+  overscroll-behavior: contain;
+}
+.trial-card p, .trial-copy p { margin: 0 0 .55em; }
+.trial-card h1, .trial-reader-head h2 {
+  margin: 0 0 .35em;
+  font: 900 clamp(23px, 3.2vw, 32px)/1.2 "Noto Serif SC", STZhongsong, SimSun, serif;
+}
+.trial-note {
+  color: #85453b;
+  font-size: 12px;
+  font-weight: 700;
+}
+.trial-sheet [role="alert"] { color: #942f27; font-weight: 700; }
+.trial-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #534a42;
+}
+.trial-links button {
+  background: transparent;
+  border: none;
+  padding: 4px 2px;
+  min-height: 40px;
+  color: #1c5477;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.trial-card .trial-links button { font-size: 15px; min-height: 44px; }
+.trial-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+.trial-control {
+  cursor: pointer;
+  min-height: 44px;
+  background: #fffdf7;
+  color: var(--trial-ink);
+  border: 2px solid var(--trial-ink);
+  border-radius: 6px;
+  line-height: 1.4;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 14px;
+  padding: 6px 14px;
+}
+.trial-primary { color: #fffdf7; background: var(--trial-red); }
+.trial-control:active { transform: translateY(1px); }
+.trial-control:focus-visible, .trial-links button:focus-visible {
+  outline: 3px solid #226fa5;
+  outline-offset: 2px;
+}
+.trial-reader { display: flex; flex-direction: column; overflow: hidden; }
+.trial-reader-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 18px;
+  border-bottom: 1px solid #dfcfad;
+}
+.trial-reader-head h2 { margin: 0; font-size: 22px; }
+.trial-copy {
+  padding: 15px 22px 24px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  background: #fffdf7;
+}
+.trial-copy p, .trial-copy h3 {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+.trial-copy h3 { margin: 14px 0 3px; font-size: 16px; }
+.trial-copy footer {
+  margin: 18px 0;
+  padding-top: 10px;
+  border-top: 1px dashed #bea98b;
+  font-size: 14px;
+}
+.trial-confirm .trial-control { margin: 4px 10px 4px 0; }
+@media (orientation: portrait) {
+  .trial-welcome { justify-content: center; padding-left: calc(20px + var(--safe-left)); }
+}
+@media (max-height: 440px) {
+  .trial-card { padding: 12px 20px; font-size: 14px; line-height: 1.5; }
+  .trial-card h1 { font-size: 23px; }
+  .trial-card p { margin-bottom: 5px; }
+  .trial-actions { margin-top: 4px; }
+  .trial-reader-head { padding: 5px 15px; }
+  .trial-copy { padding: 10px 16px 20px; }
+}
+@media (max-width: 380px) {
+  .trial-actions { gap: 6px; }
+  .trial-actions .trial-control { font-size: 13px; padding: 6px 2px; }
+}
+
+.hud-top .trial-settings {
+  position: sticky;
+  left: 0;
+  flex: none;
+  z-index: 2;
+  min-height: 31px;
+  padding: 3px 9px;
+  font-size: 12px;
+  background: #fff5dc;
+  color: #142f49;
+  box-shadow: 0 0 0 4px #173450, 7px 0 5px #173450;
+}

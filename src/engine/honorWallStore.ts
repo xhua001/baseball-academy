@@ -1,3 +1,6 @@
+import { SCENARIOS } from '../data/questsAndScenarios';
+import { uniqueStrings } from './questEngine';
+import type { ScenarioId, RetiredJerseyRecord } from './types';
 import { AWARDS, isHomeAward, type AnnualAwardRecord } from './awardsEngine';
 import { PRO_WORLD_TEAMS } from '../data/proWorldTeams';
 import { getCoachTalentBonuses } from './coachTalentEngine';
@@ -11,7 +14,11 @@ export const CUPS = {
 export type CupId = keyof typeof CUPS;
 interface Win { id: CupId; year: number; run: string; round: number; school: string }
 interface RecordHolder { name: string; score: number }
+type SchoolJersey = RetiredJerseyRecord & { school: string };
 interface HonorWall {
+  retiredJerseys: SchoolJersey[];
+  scenarioMastery: Partial<Record<ScenarioId, number>>;
+  scenarioBadges: string[];
   proChallengeCleared: ProChallengeStageId[];
   legendTitleUnlocked: boolean;
   cups: Win[];
@@ -72,12 +79,44 @@ function cupId(tournament: string): CupId | undefined {
   if (/夏季|summer/.test(tournament)) return 'summer';
 }
 
+function addJerseys(wall: HonorWall, entries: SchoolJersey[]) {
+  for (const j of entries) {
+    if (!j || typeof j.school !== 'string' || !Number.isInteger(j.jerseyNumber) ||
+        j.jerseyNumber < 1 || j.jerseyNumber > 99 || typeof j.playerId !== 'string' ||
+        !j.playerId || typeof j.playerName !== 'string' || typeof j.titleSummary !== 'string' ||
+        !Number.isFinite(j.ovr) || !Number.isInteger(j.retiredYear) ||
+        !['P','C','1B','2B','3B','SS','LF','CF','RF'].includes(j.position)) continue;
+    const school = wall.retiredJerseys.filter(r => r.school === j.school);
+    if (school.length >= 6 || school.some(r => r.jerseyNumber === j.jerseyNumber ||
+        (r.playerId === j.playerId && r.run === j.run))) continue;
+    wall.retiredJerseys.push(j);
+  }
+}
+
+function mergeSchoolJerseys(wall: HonorWall, state: GameState) {
+  if (Array.isArray(state.retiredJerseys)) {
+    addJerseys(wall, state.retiredJerseys.map(j => ({ ...j, school: state.schoolName, run: j?.run ?? state.honorRunId })));
+  }
+}
+
+export function loadSchoolJerseys(state: GameState): RetiredJerseyRecord[] {
+  const wall = readWall();
+  mergeSchoolJerseys(wall, state);
+  return wall.retiredJerseys.filter(j => j.school === state.schoolName).map(({ school, ...j }) => j);
+}
+
 function readWall(): HonorWall {
-  const empty: HonorWall = { cups: [], awards: [], progress: {}, heirlooms: [], proChallengeCleared: [], legendTitleUnlocked: false };
+  const empty: HonorWall = { retiredJerseys: [], scenarioMastery: {}, scenarioBadges: [], cups: [], awards: [], progress: {}, heirlooms: [], proChallengeCleared: [], legendTitleUnlocked: false };
   try {
     const stored = localStorage.getItem(HONOR_WALL_KEY);
     if (!stored) return empty;
     const data = JSON.parse(stored) as HonorWall;
+    if (Array.isArray(data.retiredJerseys)) addJerseys(empty, data.retiredJerseys);
+    empty.scenarioBadges = uniqueStrings(data.scenarioBadges);
+    for (const { id } of SCENARIOS) {
+      const stars = data.scenarioMastery?.[id];
+      if (stars !== undefined && Number.isInteger(stars) && stars >= 0 && stars <= 6) empty.scenarioMastery[id] = stars;
+    }
     if (Array.isArray(data.proChallengeCleared)) {
       empty.proChallengeCleared = PRO_WORLD_TEAMS.filter(t => data.proChallengeCleared.includes(t.id)).map(t => t.id);
     }
@@ -111,6 +150,7 @@ export function getHonorWall(state?: GameState, inherited: string[] = []): Honor
   for (const a of wall.awards) mergeAward(awards, { ...a, run: normalizeRun(a.run) });
   const run = state && ensureHonorIdentity(state);
   if (state && run) {
+    mergeSchoolJerseys(wall, state);
     for (const award of state.awardHistory ?? []) mergeAward(awards, { ...award, run, school: state.schoolName });
   }
   wall.awards = [...awards.values()];
@@ -120,6 +160,11 @@ export function getHonorWall(state?: GameState, inherited: string[] = []): Honor
   if (!state || !run) return wall;
   wall.proChallengeCleared = [...new Set([...wall.proChallengeCleared, ...(state.proChallenge?.clearedStageIds ?? [])])];
   wall.legendTitleUnlocked ||= state.proChallenge?.legendTitleUnlocked === true;
+  wall.scenarioBadges = [...new Set([...wall.scenarioBadges, ...(state.scenarioBadges ?? [])])];
+  if (state.graduated || state.freePlayMode) {
+    const id = state.scenarioId ?? 'standard';
+    wall.scenarioMastery[id] = Math.max(wall.scenarioMastery[id] ?? 0, new Set(state.challengeModifiers).size);
+  }
   const school = state.schoolName;
   const wins: Win[] = [];
   const win = (id: CupId, year: number) => {

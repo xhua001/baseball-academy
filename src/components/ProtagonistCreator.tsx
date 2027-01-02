@@ -1,3 +1,6 @@
+import { SCENARIOS, CHALLENGE_MODIFIERS } from '../data/questsAndScenarios';
+import { getScenarioScoreMultiplier } from '../engine/scenarioEngine';
+import type { ScenarioId, ChallengeModifierId } from '../engine/types';
 import React, { useEffect, useState } from 'react';
 import { Position, ProtagonistConfig } from '../engine/types';
 import {
@@ -36,6 +39,8 @@ const HAIRSTYLES = ['队帽短发', '朝天碎发', '侧分', '蓬松卷发', '�
 const HAIR_COLOR_NAMES = ['墨黑', '栗棕', '琥珀金', '深海蓝', '绯红', '星紫'];
 
 export const ProtagonistCreator: React.FC<Props> = ({ onConfirm, onBack }) => {
+  const [scenarioId, setScenario] = useState<ScenarioId>('standard');
+  const [challengeModifiers, setModifiers] = useState<ChallengeModifierId[]>([]);
   const [schoolName, setSchoolName] = useState(DEFAULT_SCHOOL_NAME);
   const [name, setName] = useState(DEFAULT_PROTAGONIST_NAME);
   const [position, setPosition] = useState<Position>('P');
@@ -145,7 +150,7 @@ export const ProtagonistCreator: React.FC<Props> = ({ onConfirm, onBack }) => {
                   球速155km · 力量94 · 巧打92
                 </div>
                 <div style={{ fontSize: 10.5, fontWeight: 800, color: '#dc2626' }}>
-                  🎁 额外获赠：资金 +¥5,000 + 巅峰四件套装备！
+                  🎁 {scenarioId === 'standard' || scenarioId === 'trick_pitch' ? '资金 +¥5,000 + ' : '按剧本资金开局，赠送'}巅峰四件套装备！
                 </div>
               </div>
             ) : (
@@ -162,6 +167,7 @@ export const ProtagonistCreator: React.FC<Props> = ({ onConfirm, onBack }) => {
               style={{ width: '100%' }}
               onClick={() =>
                 onConfirm(schoolName, {
+                  scenarioId, challengeModifiers,
                   name: name.trim() || DEFAULT_PROTAGONIST_NAME,
                   gender: 'male',
                   appearance,
@@ -176,6 +182,22 @@ export const ProtagonistCreator: React.FC<Props> = ({ onConfirm, onBack }) => {
 
           {/* Right Customization Controls (independently scrollable on tight mobile screens) */}
           <div className="creator-controls">
+            <details className="scenario-panel">
+              <summary>🎭 开局剧本 &amp; 挑战词条 · {SCENARIOS.find(s => s.id === scenarioId)?.name} ×{getScenarioScoreMultiplier({ scenarioId, challengeModifiers })}</summary>
+              <div className="scenario-options">
+                {SCENARIOS.map(s => <button key={s.id} type="button" aria-pressed={s.id === scenarioId}
+                  onClick={() => setScenario(s.id)}>{s.name} ×{s.multiplier}</button>)}
+              </div>
+              <p>{SCENARIOS.find(s => s.id === scenarioId)?.detail}</p>
+              <div className="modifier-options">
+                {CHALLENGE_MODIFIERS.map(m => <label key={m.id}>
+                  <input type="checkbox" checked={challengeModifiers.includes(m.id)} onChange={e => setModifiers(
+                    e.target.checked ? [...challengeModifiers, m.id] : challengeModifiers.filter(id => id !== m.id)
+                  )} />
+                  <span>{m.name} +{m.bonus}%<small>{m.detail}</small></span>
+                </label>)}
+              </div>
+            </details>
             <div className="creator-inputs-grid">
               <label style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 12, fontWeight: 700, minWidth: 0 }}>
                 学院名称

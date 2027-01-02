@@ -1,3 +1,4 @@
+import { recordQuestProgress } from './questEngine';
 import { GameState, ManagerState } from './types';
 import { MANAGERS, MANAGER_GIFTS, MANAGER_MAP } from '../data/managers';
 
@@ -78,6 +79,7 @@ export function giveGiftToManager(
 
   state.funds -= gift.cost;
   ms.giftedThisMonth = true;
+  recordQuestProgress(state, { dates: 1 });
   const gain = gift.affectionMap[managerId] ?? 10;
   const { leveledUpTo } = addManagerAffection(state, managerId, gain);
   return { ok: true, gain, leveledUpTo };

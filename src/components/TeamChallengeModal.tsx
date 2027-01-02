@@ -1,3 +1,6 @@
+import { opponentRatingBonus } from '../engine/scenarioEngine';
+import { DailyChallengePanel, type DailyProps } from './DailyChallengeModal';
+import { IS_TAPTAP } from '../channel';
 import React, { useMemo, useState } from 'react';
 import type { GameState } from '../engine/types';
 import {
@@ -16,14 +19,15 @@ import {
 import './v51Social.css';
 
 interface Props {
+  daily: DailyProps;
   state: GameState;
   onChallenge: (snapshot: SharedTeamSnapshot, code: string, useDreamTeam: boolean) => void;
   onNotify: (msg: string) => void;
   onClose: () => void;
 }
 
-export const TeamChallengeModal: React.FC<Props> = ({ state, onChallenge, onNotify, onClose }) => {
-  const [tab, setTab] = useState<'challenge' | 'export'>('challenge');
+export const TeamChallengeModal: React.FC<Props> = ({ state, daily, onChallenge, onNotify, onClose }) => {
+  const [tab, setTab] = useState<'challenge' | 'export' | 'daily'>(daily.result ? 'daily' : 'challenge');
   const [exportDream, setExportDream] = useState(false);
   const [useDreamForFight, setUseDreamForFight] = useState(false);
   const [inputCode, setInputCode] = useState('');
@@ -50,7 +54,7 @@ export const TeamChallengeModal: React.FC<Props> = ({ state, onChallenge, onNoti
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(text);
-        onNotify(`✅ 已复制${label}！发给好友或贴到 B 站评论区即可约战`);
+        onNotify(IS_TAPTAP ? `已复制${label}，好友可在游戏中粘贴挑战。` : `✅ 已复制${label}！发给好友或贴到 B 站评论区即可约战`);
         return;
       }
     } catch {
@@ -62,9 +66,12 @@ export const TeamChallengeModal: React.FC<Props> = ({ state, onChallenge, onNoti
       ta.style.position = 'fixed';
       ta.style.opacity = '0';
       document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
+      try {
+        ta.select();
+        if (!document.execCommand('copy')) throw new Error('Clipboard unavailable');
+      } finally {
+        ta.remove();
+      }
       onNotify(`✅ 已复制${label}！`);
     } catch {
       onNotify('请手动全选下方文本框内容复制。');
@@ -102,10 +109,11 @@ export const TeamChallengeModal: React.FC<Props> = ({ state, onChallenge, onNoti
           >
             📤 导出母校挑战码
           </button>
+          <button className={tab === 'daily' ? 'active' : ''} onClick={() => setTab('daily')}>📅 每日残局</button>
         </nav>
 
         <div className="modal-body social-body">
-          {tab === 'export' ? (
+          {tab === 'daily' ? <DailyChallengePanel {...daily} state={state} /> : tab === 'export' ? (
             <div className="social-stack">
               <div className="social-row-between">
                 <div>
@@ -207,7 +215,7 @@ export const TeamChallengeModal: React.FC<Props> = ({ state, onChallenge, onNoti
                           第 {parsedInput.snapshot.year} 学年 · {parsedInput.snapshot.style} · 王牌 {parsedInput.snapshot.aceName} ({parsedInput.snapshot.aceVelocity}km/h)
                         </span>
                       </div>
-                      <div className="social-ovr">战力 {parsedInput.snapshot.rating}</div>
+                      <div className="social-ovr">战力 {parsedInput.snapshot.rating + opponentRatingBonus(state)}</div>
                     </div>
                     <div className="social-stars">
                       {parsedInput.snapshot.stars.map((st, idx) => (
@@ -250,7 +258,7 @@ export const TeamChallengeModal: React.FC<Props> = ({ state, onChallenge, onNoti
                         <div>
                           <b>{entry.snapshot.schoolName}</b>
                           <small>
-                            战力 {entry.snapshot.rating} · {entry.snapshot.aceName} {entry.snapshot.aceVelocity}km
+                            战力 {entry.snapshot.rating + opponentRatingBonus(state)} · {entry.snapshot.aceName} {entry.snapshot.aceVelocity}km
                           </small>
                         </div>
                         <div className="social-mini-btns">
@@ -285,7 +293,7 @@ export const TeamChallengeModal: React.FC<Props> = ({ state, onChallenge, onNoti
                           {entry.snapshot.dreamTeam && <span className="social-tag">梦之队</span>}
                         </b>
                         <small>
-                          战力 {entry.snapshot.rating} · {entry.snapshot.style} · {entry.snapshot.aceName} {entry.snapshot.aceVelocity}km
+                          战力 {entry.snapshot.rating + opponentRatingBonus(state)} · {entry.snapshot.style} · {entry.snapshot.aceName} {entry.snapshot.aceVelocity}km
                         </small>
                       </div>
                       <div className="social-mini-btns">

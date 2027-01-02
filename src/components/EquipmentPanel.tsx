@@ -1,3 +1,4 @@
+import { getActiveEquipmentSets, EQUIPMENT_SETS, itemSets } from '../data/equipmentSets';
 import { getShopCost } from '../engine/coachTalentEngine';
 import { useState } from 'react';
 import { EQUIPMENT_MAP, EQUIPMENTS } from '../data/traits';
@@ -27,6 +28,7 @@ interface Props {
 
 export function EquipmentPanel({ state, player, onUpdate, onNotify }: Props) {
   const [selected, setSelected] = useState(0);
+  const { active } = getActiveEquipmentSets(player);
   const current = getEffectiveStats(player, state.equipmentStars, state);
   const position = player.assignedPosition ?? player.position;
   const slot = slots[selected];
@@ -60,6 +62,10 @@ export function EquipmentPanel({ state, player, onUpdate, onNotify }: Props) {
         <strong>{player.name} · {position}({getPlayerAptitudeForPosition(player, position)})<br/>
           综合 {getPlayerOverall(player, state.equipmentStars, state)} · 已穿 {player.equipmentIds.length}/8</strong>
       </div>
+      {active.map(({ id, count }) => <div className="resonance" key={id}>
+        <b>{EQUIPMENT_SETS[id].name} · 套装 {count >= 4 ? 4 : 2}/4 已激活</b>
+        <small>{EQUIPMENT_SETS[id].two}{count >= 4 && ' · ' + EQUIPMENT_SETS[id].four}</small>
+      </div>)}
       <div className="gear-slots">{slots.slice(0, 3).map(renderSlot)}</div>
       <div className="gear-slots">{slots.slice(3).map((s, i) => renderSlot(s, i + 3))}</div>
       <div className="gear-actions">
@@ -95,6 +101,10 @@ export function EquipmentPanel({ state, player, onUpdate, onNotify }: Props) {
         return <article className={'gear-card gear-' + eq.rarity} key={eq.id}>
           <header><strong>{locked && !total ? '🔒 ' : ''}{eq.rarity} · {eq.name} ★{stars}</strong>
             <b>{eq.cost ? '¥' + price : '唯一传家宝'}</b></header>
+          {itemSets.get(eq.id)?.map(id => <details key={id} className="set-tag" data-lit={active.some(a => a.id === id)}>
+            <summary>{EQUIPMENT_SETS[id].name} · 套装效果</summary>
+            2 件 · {EQUIPMENT_SETS[id].two}　4 件 · {EQUIPMENT_SETS[id].four}
+          </details>)}
           <div>{eq.legendarySkill && <strong>🌟 {eq.legendarySkill} · </strong>}{eq.description}</div>
           {stars === 5 && <strong>✨ {getEquipmentMaxStarPerk(eq.id).label}</strong>}
           {locked && !!eq.cost && <div>🔒 购入条件 · {locked}</div>}

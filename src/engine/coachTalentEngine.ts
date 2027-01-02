@@ -41,7 +41,7 @@ export function getAvailableCoachTalentPoints(state: GameState): number {
   return Math.max(0, getEarnedCoachTalentPoints(state) - (state.coachTalents?.unlockedIds?.length ?? 0));
 }
 
-export function getCoachTalentBonuses(state: Pick<GameState, 'coachTalents'>) {
+export function getCoachTalentBonuses(state: Pick<GameState, 'coachTalents' | 'scenarioId'>) {
   const has = (id: CoachTalentId) => state.coachTalents?.unlockedIds?.includes(id);
   return {
     trainingFatigueMultiplier: has('stamina_1') ? 0.8 : 1,
@@ -53,7 +53,7 @@ export function getCoachTalentBonuses(state: Pick<GameState, 'coachTalents'>) {
     defenseBonus: has('data_3') ? 0.12 : 0,
     zoneTurns: has('data_4') ? 4 : 3,
     zoneMaxTriggers: has('data_4') ? 2 : 1,
-    monthlyFreeDates: has('bond_1') ? 2 : 1,
+    monthlyFreeDates: (has('bond_1') ? 2 : 1) + Number(state.scenarioId === 'romance_harem'),
     romanceMultiplier: has('bond_2') ? 1.35 : 1,
     cheerMaxTriggers: has('bond_3') ? 2 : 1,
     heirloomMultiplier: has('bond_3') ? 1.2 : 1,
@@ -74,7 +74,8 @@ export function getShopCost(state: GameState, cost: number) {
 }
 
 export function getTrainingFatigue(state: GameState, amount: number) {
-  return Math.round(amount * getCoachTalentBonuses(state).trainingFatigueMultiplier);
+  return Math.round(amount * getCoachTalentBonuses(state).trainingFatigueMultiplier *
+    (state.challengeModifiers?.includes('mod_heavy_fatigue') ? 1.25 : 1));
 }
 
 // A reset followed by a repurchase must not refill a spent weekend action.

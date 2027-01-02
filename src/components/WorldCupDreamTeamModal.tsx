@@ -1,3 +1,4 @@
+import { scenarioOpponent, adjustIncome } from '../engine/scenarioEngine';
 import { RivalBadge } from './RivalBadge';
 import React, { useMemo, useRef, useState } from 'react';
 import { GameState } from '../engine/types';
@@ -55,7 +56,7 @@ export const WorldCupDreamTeamModal: React.FC<Props> = ({
     const qf = U18_WORLD_OPPONENTS[Math.random() < 0.5 ? 0 : 1];
     const sf = U18_WORLD_OPPONENTS[Math.random() < 0.5 ? 2 : 3];
     const fn = U18_WORLD_OPPONENTS[4];
-    return [qf, sf, fn];
+    return [qf, sf, fn].map(team => scenarioOpponent(state, team));
   }, []);
 
   const toggleRival = (id: string) => {
@@ -88,7 +89,7 @@ export const WorldCupDreamTeamModal: React.FC<Props> = ({
           state.u18WorldCupWon = true;
           state.v4Gameplay = recordNewspaperIssue(state, 'championship', '中国梦之队夺得 U18 世界冠军',
             `${state.schoolName}领衔出征，决赛 ${entry.score}。`).v4Gameplay;
-          state.funds += 6000;
+          state.funds += adjustIncome(state, 6000);
           state.reputation += 120;
           state.championshipsCount = (state.championshipsCount ?? 0) + 1;
           state.trophies.push({

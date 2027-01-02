@@ -1,3 +1,4 @@
+import { recordQuestProgress } from './questEngine';
 import { getCoachTalentBonuses } from './coachTalentEngine';
 import { CHAPTERS, GIFTS, HEROINES, HEROINE_IDS, LOCATIONS } from '../data/heroinesV4';
 import { recordNewspaperIssue } from './newspaperEngine';
@@ -95,10 +96,12 @@ function updateRoute(state: GameState, id: HeroineId, route: HeroineRomanceState
 }
 
 function spendWeekend(state: GameState, id: HeroineId, next: HeroineRomanceState,
-  event: { location: DateLocationId } | { gift: string }) {
+  event: { location: DateLocationId; minigame: 'pending' } | { gift: string }) {
   const free = state.freeDateState;
+  const updated = updateRoute(state, id, next);
+  recordQuestProgress(updated, { dates: 1, heartbeatGain: next.heartbeat - state.romance[id].heartbeat });
   return {
-    ...updateRoute(state, id, next),
+    ...updated,
     freeDateState: {
       ...free, actionsLeftThisMonth: free.actionsLeftThisMonth - 1,
       history: [...free.history, {
@@ -130,7 +133,7 @@ export function performDateAction(state: GameState, id: HeroineId, location: Dat
   if (souvenir) {
     next.giftedIds = [...route.giftedIds, 'limited_pin'];
   }
-  return spendWeekend(state, id, next, { location });
+  return spendWeekend(state, id, next, { location, minigame: 'pending' });
 }
 
 export function giveHeroineGift(state: GameState, id: HeroineId, giftId: string): GameState {
@@ -180,6 +183,7 @@ export function applyChapterChoice(state: GameState, id: HeroineId, act: number,
     next.confessed = next.endingType === 'true_love';
   }
   const updated = updateRoute(state, id, next);
+  recordQuestProgress(updated, { heartbeatGain: next.heartbeat - route.heartbeat });
   if (!next.confessed) return updated;
   const name = HEROINES[id].name;
   return recordNewspaperIssue(updated, 'confession', `${name}的毕业告白`,

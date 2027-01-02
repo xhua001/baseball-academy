@@ -1,0 +1,62 @@
+.scenario-panel {
+  padding: 9px 12px;
+  background: #f0f7ff;
+  border: 1px solid #b2cce6;
+  color: #17365d;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.scenario-panel summary { cursor: pointer; font-weight: 850; }
+.scenario-options, .daily-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.scenario-options button, .modifier-options label {
+  background: white; color: #17365d; border: 1px solid #c4d6e7; padding: 6px 8px;
+  border-radius: 8px; cursor: pointer; font: inherit; font-weight: 700;
+}
+.scenario-options button[aria-pressed=true] { background: #16437a; color: white; }
+.modifier-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 5px; margin-top: 8px; }
+.modifier-options label { display: flex; align-items: center; gap: 6px; }
+.modifier-options input { width: 16px; flex: none; accent-color: #184980; }
+.modifier-options label:has(:checked) { background: #fff0bd; border-color: #d6a535; }
+.modifier-options small, .quest-row small { display: block; color: #516580; font-size: 11px; }
+.hud-left:has(.quest-card) {
+  max-height: calc(100dvh - 152px - var(--safe-top) - var(--safe-bottom));
+  overflow-y: auto; scrollbar-width: none; pointer-events: none;
+}
+.hud-left:has(.quest-card) > * { flex: none; pointer-events: auto; }
+.quest-card { width: 185px; color: #17365d; background: #fffdf6; }
+.quest-head, .quest-row { display: flex; justify-content: space-between; align-items: center; gap: 3px; }
+.quest-card button {
+  padding: 5px; border: 0; border-radius: 7px; background: #e4edfa; color: #103660;
+  cursor: pointer; font: inherit; font-weight: 850; flex: none;
+}
+.quest-head button:first-child { flex: 1; }
+.quest-head button { padding-inline: 3px; white-space: nowrap; }
+.quest-head button:last-child { background: #184980; color: white; }
+.quest-head button.ready { padding-inline: 2px; }
+.scenario-panel { flex: none; }
+.quest-list { margin-top: 5px; display: grid; gap: 5px; }
+.quest-row { border-bottom: 1px dashed #d3dcea; padding-bottom: 4px; font-weight: 700; line-height: 1.45; }
+.quest-row.onboarding b { color: #9b4a0e; }
+.quest-card button.ready { background: #ffda68; color: #693407; border: 1px solid #d59814; }
+@media (prefers-reduced-motion: no-preference) {
+  .quest-card button.ready { animation: quest-glow 1.6s ease-in-out infinite alternate; }
+}
+@keyframes quest-glow { to { box-shadow: 0 0 9px #efb20c; } }
+.daily-modal { width: min(540px, 94vw); }
+.daily-board { color: #183651; font-size: 14px; line-height: 1.5; }
+.daily-board header { background: #143662; color: #fff; padding: 14px 18px; border-radius: 13px; }
+.daily-board header span { font-size: 12px; font-weight: 800; color: #ffe083; }
+.daily-board h3 { font-size: 20px; margin: 4px 0; }
+.daily-board p { margin: 6px 0; }
+.daily-share { margin-top: 12px; padding: 10px; border-radius: 10px; background: #edf4fc; }
+.daily-share p { user-select: text; -webkit-user-select: text; }
+@media (max-height: 480px) {
+  .hud-left:has(.quest-card) { max-height: calc(100dvh - 100px - var(--safe-top) - var(--safe-bottom)); }
+  .hud-left .quest-card { padding: 4px; width: 158px; }
+  .quest-list { max-height: 35dvh; overflow-y: auto; }
+  .scenario-panel, .daily-board { font-size: 12px; }
+  .scenario-panel { padding: 6px; }
+  .daily-board header { padding: 7px 12px; }
+  .daily-board h3 { font-size: 16px; }
+  .social-panel .social-tabs button { font-size: 11px; padding: 4px; }
+}

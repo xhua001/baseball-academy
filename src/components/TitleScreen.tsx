@@ -1,3 +1,5 @@
+import { IS_TAPTAP, TRIAL_VERSION } from '../channel';
+import { TrialLegalLinks } from './TrialPrivacy';
 import React, { useState } from 'react';
 import { NewGamePlusData } from '../engine/types';
 import { SaveSlotId, SaveSlotMeta } from '../engine/saveManager';
@@ -10,6 +12,7 @@ interface Props {
   saveSlots: SaveSlotMeta[];
   ngPlus: NewGamePlusData;
   reducedMotion?: boolean;
+  onDaily: () => void;
   onStartNew: () => void;
   onLoadSlot: (slotId: SaveSlotId) => void;
 }
@@ -19,6 +22,7 @@ export const TitleScreen: React.FC<Props> = ({
   ngPlus,
   reducedMotion,
   onStartNew,
+  onDaily,
   onLoadSlot,
 }) => {
   const [showLoad, setShowLoad] = useState(false);
@@ -33,7 +37,7 @@ export const TitleScreen: React.FC<Props> = ({
       <ScenicBaseballBg variant="spring" />
       <main className="title-sheet">
         <header>
-          <p className="title-meta">高中三年青春物语 · v5.1.1</p>
+          <p className="title-meta">{IS_TAPTAP ? `免费试玩 · 无广告 · 无内购 · v${TRIAL_VERSION}` : '高中三年青春物语 · v5.1.1'}</p>
           <h1><span>青春全垒打</span><small>棒球学院物语</small></h1>
         </header>
         <p className="title-description">建起你的棒球部，带队打进夏季全国大赛。</p>
@@ -44,16 +48,19 @@ export const TitleScreen: React.FC<Props> = ({
         </div>
         <div className="title-actions">
           <button className="btn title-new" onClick={onStartNew}>开启新的高中三年 <span aria-hidden="true">→</span></button>
+          <button className="btn btn-gold" onClick={onDaily}>📅 每日残局</button>
           {hasAnySave && <button className="btn btn-light" onClick={() => setShowLoad(true)}>继续游玩（读档）</button>}
           <button className="btn btn-light" onClick={() => setShowHof(true)}>名人堂（{ngPlus.hallOfFame.length}）</button>
           <button className="btn btn-light" onClick={() => setShowGallery(true)}>📸 青春相册</button>
           <button className="btn btn-light" onClick={() => setShowWall(true)}>🏛️ 学院荣誉墙（{totalHonors(getHonorWall())}）</button>
         </div>
         <details className="title-notes">
-          <summary>学期与赛事</summary>
+          <summary>{IS_TAPTAP ? '新手指南与赛事' : '学期与赛事'}</summary>
+          {IS_TAPTAP && <p>你是棒球部监督。入学后先到「球队/特训」安排训练，再用「建造」补充设施。从「日程」查看对手，到「比赛」指挥球队。离开前点左上角「存档」。</p>}
           <p>横屏箱庭校园建设 × 棒球王牌养成 × 经理人好感羁绊。征战 4 月校运会、春季大赛、夏季全国大赛和 10 月国庆赛会。</p>
-          <p>买断制纯享完整版 · 零广告零内购。</p>
+          <p>{IS_TAPTAP ? '进度保存在当前游戏环境，切换安装版本不会自动同步。' : '买断制纯享完整版 · 零广告零内购。'}</p>
         </details>
+        {IS_TAPTAP && <TrialLegalLinks />}
         {ngPlus.playthroughCount > 0 && (
           <p className="title-inherit">二周目继承已生效 · {ngPlus.discoveredComboIds.length} 个相性图鉴 · {ngPlus.heirloomEquipmentIds.length} 件毕业纪念饰品</p>
         )}

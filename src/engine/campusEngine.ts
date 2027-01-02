@@ -1,3 +1,4 @@
+import { recordQuestProgress } from './questEngine';
 import { getCoachTalentBonuses, getShopCost } from './coachTalentEngine';
 import {
   ActiveCombo,
@@ -143,6 +144,7 @@ export function placeFacilityOnCampus(
     level: 1,
   };
   state.facilities.push(newFac);
+  recordQuestProgress(state, {}, 'built', 'monthlyBuild');
   const newlyDiscoveredCombos = recomputeCombos(state);
   return { ok: true, newlyDiscoveredCombos };
 }

@@ -1,3 +1,7 @@
+import { maybeTriggerLockerSkit } from './teammateBondEngine';
+import { refreshSeasonalMerchant } from './seasonalMerchantEngine';
+import { refreshMonthlyCommissions } from './questEngine';
+import { adjustIncome } from './scenarioEngine';
 import type { DraftProspect, GameState, Player, Position, ProChallengeStageId, TrainingPointType } from './types';
 import { PRO_WORLD_TEAMS } from '../data/proWorldTeams';
 import { MAX_PITCH_LEVEL, MAX_PITCHES_PER_PLAYER, PITCH_MAP } from '../data/pitches';
@@ -11,7 +15,7 @@ import { finishGraduation, getWeatherForMonth } from './graduationEngine';
 import { refreshMonthlyFreeDateActions } from './romanceEngine';
 import { resetSeasonStats } from './awardsEngine';
 import { syncHonorWall } from './honorWallStore';
-import { grantPlayerExp } from './progressionEngine';
+import { grantTrainingExp } from './progressionEngine';
 import { makeSignature } from './zoneAndSignatureEngine';
 import { recordNewspaperIssue } from './newspaperEngine';
 
@@ -76,6 +80,7 @@ export function rollDynastyYear(state: GameState) {
   });
   state.year++;
   state.month = 9;
+  refreshMonthlyCommissions(state);
   state.dayProgress = 0;
   state.matchThisMonthDone = false;
   state.completedPeriodsThisMonth = [];
@@ -96,6 +101,8 @@ export function enterDynastyMode(state: GameState, managerId: string | null = nu
   const banked = finishGraduation(state, 'new_game_plus', managerId);
   if (!banked) return null;
   rollDynastyYear(state);
+  refreshSeasonalMerchant(state);
+  maybeTriggerLockerSkit(state);
   state.gameSpeed = 1;
   state.weather = getWeatherForMonth(9);
   return banked;
@@ -121,6 +128,7 @@ export function completeFreshmanDraft(state: GameState, selectedIds: string[]): 
   assignDefaultLineup(state.roster);
   d.pendingDraftProspects = [];
   d.draftCompletedYear = state.year;
+  maybeTriggerLockerSkit(state);
   const summary = `第 ${state.year} 学年签约 ${picks.length} 人` + (walkOns ? `，校内补员 ${walkOns} 人` : '');
   state.newsTicker.unshift(summary);
   return { ok: true, summary };
@@ -178,9 +186,9 @@ export function runAlumniMentorship(state: GameState, alumniId: string, studentI
     if (!trait) return { ok: false, error: '该球员已精通教练的特技，请更换学员' };
     learned = learnOrUpgradeTraitStar(student, trait, state).summary;
   }
-  grantPlayerExp(student, 150);
+  const { exp } = grantTrainingExp(state, student, 150);
   d.mentorshipUsedYear = state.year;
-  return { ok: true, summary: `${student.name} 获得「${learned}」与 150 EXP` };
+  return { ok: true, summary: `${student.name} 获得「${learned}」与 ${exp} EXP` };
 }
 
 export function isProChallengeUnlocked(state: GameState, id: ProChallengeStageId) {
@@ -243,7 +251,7 @@ export function applyProChallengeVictory(state: GameState, stageId: ProChallenge
   if (!team || !isProChallengeUnlocked(state, stageId)) return { ok: false, error: '关卡尚未解锁' };
   if (progress.clearedStageIds.includes(stageId)) return { ok: false, error: '本关首通奖励已领取' };
   progress.clearedStageIds.push(stageId);
-  state.funds += team.rewardFunds;
+  state.funds += adjustIncome(state, team.rewardFunds);
   state.forgeMaterials = (state.forgeMaterials ?? 0) + team.forgeMaterials;
   if (stageId === 'pro_mlb') {
     for (const p of state.roster) p.statCapBonus = (p.statCapBonus ?? 0) + 3;

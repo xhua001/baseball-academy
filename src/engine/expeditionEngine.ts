@@ -1,3 +1,4 @@
+import { recordQuestProgress } from './questEngine';
 import { getCoachTalentBonuses } from './coachTalentEngine';
 import { EXPEDITIONS, ROUTE, type ExpeditionArea } from '../data/expeditions';
 import { HEROINE_IDS } from '../data/heroinesV4';
@@ -201,6 +202,7 @@ function settle(state: GameState, run: ExpeditionSession, area: ExpeditionArea):
   const previous = progressMap[area.id] ?? 0;
   const gain = Math.min(100 - previous, Math.floor(explorationGain(run) * share));
   const progress = progressMap[area.id] = previous + gain;
+  if (ending === 'complete' || gain > 0) recordQuestProgress(state, { expeditions: 1 });
   const first = previous < 100 && progress === 100;
   bag.coins = Math.floor(bag.coins * share);
   const reputationMult = leader === 'wen_zhixia' ? getHeroineActivePerks(state, leader).multiplier : 1;

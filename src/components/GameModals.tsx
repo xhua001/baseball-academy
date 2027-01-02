@@ -1,3 +1,9 @@
+import { PersonalityBadge } from './LockerSkitModal';
+import { GraduationYearbookModal } from './GraduationYearbookModal';
+import { scenarioOpponent, adjustIncome, getScenarioScoreMultiplier } from '../engine/scenarioEngine';
+import { IS_TAPTAP } from '../channel';
+import { TrialLegalLinks } from './TrialPrivacy';
+import { TrialBackupPanel } from './TrialBackupPanel';
 import { getTrainingFatigue, getShopCost } from '../engine/coachTalentEngine';
 import { RivalBadge } from './RivalBadge';
 import React, { useState } from 'react';
@@ -414,7 +420,7 @@ export const RosterModal: React.FC<{
                     </span>
                   </div>
                   <div style={{ fontSize: 11, color: '#475569' }}>
-                    Lv.{p.level ?? 1} · 高{p.grade} · {p.position}
+                    <PersonalityBadge player={p} /> Lv.{p.level ?? 1} · 高{p.grade} · {p.position}
                     {p.isTwoWay ? '/双刀流' : ''} · {p.battingOrder ? `${p.battingOrder}棒` : '替补'}
                     {(p.growthPoints ?? 0) > 0 && (
                       <span style={{ color: '#d97706', fontWeight: 900 }}> · +{p.growthPoints}成长点</span>
@@ -444,7 +450,7 @@ export const RosterModal: React.FC<{
                 />
                 <div className="roster-player-stats" style={{ flex: 1 }}>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 17, fontWeight: 900 }}>{player.name}</span><AwardBadges player={player} />
+                    <span style={{ fontSize: 17, fontWeight: 900 }}>{player.name}</span><PersonalityBadge player={player} /><AwardBadges player={player} />
                     <span className={`badge badge-${player.rarity.toLowerCase()}`}>{player.rarity}</span>
                     <span className="badge" style={{ background: '#0f2942', color: '#fde047' }}>
                       Lv.{player.level ?? 1}
@@ -522,7 +528,7 @@ export const RosterModal: React.FC<{
                         ['control', '控球', `${eff.control}`, '#1d4ed8'],
                         ['breaking', '变化', `${eff.breaking}`, '#1d4ed8'],
                         ['stamina', '体力', `${eff.stamina}`, '#15803d'],
-                        ['study', '学力', `${eff.study}`, eff.study < 45 ? '#dc2626' : '#0f766e'],
+                        ['study', '学力', `${eff.study}`, eff.study < (state.challengeModifiers?.includes('mod_strict_exam') ? 68 : 45) ? '#dc2626' : '#0f766e'],
                       ] as [keyof PlayerStats, string, string, string][]
                     ).map(([k, label, val, color]) => (
                       <div key={k} style={{ color, display: 'flex', alignItems: 'center', gap: 3 }}>
@@ -1151,8 +1157,8 @@ export const MatchSelectModal: React.FC<{
                       </div>
                       {koshienNext && (
                         <div style={{ fontSize: 12, color: '#78350f' }}>
-                          下一战：{koshienNext.rival.name}（战力 {koshienNext.rival.teamRating} · 王牌{' '}
-                          {koshienNext.rival.aceName} {koshienNext.rival.aceVelocity}km/h）<RivalBadge school={koshienNext.rival.id} />
+                          下一战：{koshienNext.rival.name}（战力 {scenarioOpponent(state, koshienNext.rival).teamRating} · 王牌{' '}
+                          {koshienNext.rival.aceName} {scenarioOpponent(state, koshienNext.rival).aceVelocity}km/h）<RivalBadge school={koshienNext.rival.id} />
                         </div>
                       )}
                     </div>
@@ -1182,8 +1188,8 @@ export const MatchSelectModal: React.FC<{
                         {tour.title} · 对手：{tour.rival.name}
                       </div>
                       <div style={{ fontSize: 12, color: '#78350f' }}>
-                        {tour.rival.style} · 王牌 {tour.rival.aceName} ({tour.rival.aceVelocity}km/h) <RivalBadge school={tour.rival.id} /> · 综合战力{' '}
-                        {tour.rival.teamRating} · 冠军奖金 ¥{tour.rival.rewardFunds}
+                        {tour.rival.style} · 王牌 {tour.rival.aceName} ({scenarioOpponent(state, tour.rival).aceVelocity}km/h) <RivalBadge school={tour.rival.id} /> · 综合战力{' '}
+                        {scenarioOpponent(state, tour.rival).teamRating} · 冠军奖金 ¥{adjustIncome(state, tour.rival.rewardFunds)}
                       </div>
                     </div>
                     <button
@@ -1254,10 +1260,10 @@ export const MatchSelectModal: React.FC<{
                           <span className="badge badge-r">{r.region.split('·')[0].trim()}</span>
                         </div>
                         <div style={{ fontSize: 11, color: '#475569' }}>
-                          {r.style} · 战力 {r.teamRating} · 王牌 {r.aceName} ({r.aceVelocity}km/h) <RivalBadge school={r.id} />
+                          {r.style} · 战力 {scenarioOpponent(state, r).teamRating} · 王牌 {r.aceName} ({scenarioOpponent(state, r).aceVelocity}km/h) <RivalBadge school={r.id} />
                         </div>
                         <div style={{ fontSize: 11, color: '#15803d', fontWeight: 700 }}>
-                          奖金 ¥{r.rewardFunds} · 声望 +{r.rewardReputation}
+                          奖金 ¥{adjustIncome(state, r.rewardFunds)} · 声望 +{r.rewardReputation}
                         </div>
                         {ptTags && (
                           <div style={{ fontSize: 11, color: '#1d4ed8', fontWeight: 700 }}>
@@ -1366,6 +1372,7 @@ export const EventModal: React.FC<{
 /* ===================== 7. GRADUATION MODAL (3 YEARS END) ===================== */
 export const GraduationModal: React.FC<{
   state: GameState;
+  inherited?: string[];
   report: {
     totalScore: number;
     finalRank: 'S' | 'A' | 'B' | 'C';
@@ -1379,7 +1386,8 @@ export const GraduationModal: React.FC<{
   onRomance: () => void;
   onArchive: () => void;
   onEpilogue: () => void;
-}> = ({ state, report, onNewGamePlus, onContinueFreePlay, onRomance, onArchive, onEpilogue }) => {
+}> = ({ state, report, inherited, onNewGamePlus, onContinueFreePlay, onRomance, onArchive, onEpilogue }) => {
+  const [yearbook, setYearbook] = useState(false);
   const chosen = chosenHeroine(state);
   const { secret, endings } = evaluateGraduationEndings(state);
   const unread = chosen ? [] : HEROINE_IDS.filter(id => endings[id] && !state.romance[id].unlockedChapters.includes(5));
@@ -1409,6 +1417,8 @@ export const GraduationModal: React.FC<{
       : cgDef.imageUrl
     : null;
 
+  if (yearbook) return <GraduationYearbookModal state={state} inherited={inherited} onClose={() => setYearbook(false)} />;
+
   return (
     <div className="modal-backdrop">
       <div className="modal-panel graduation-modal" style={{ maxWidth: 860, position: 'relative' }}>
@@ -1431,7 +1441,7 @@ export const GraduationModal: React.FC<{
                   <div style={{ fontSize: 38, fontWeight: 900, color: '#fef08a', lineHeight: 1 }}>
                     {report.finalRank} 级
                   </div>
-                  <div style={{ fontSize: 12, fontWeight: 700 }}>总分 {report.totalScore}</div>
+                  <div style={{ fontSize: 12, fontWeight: 700 }}>总分 {report.totalScore}{getScenarioScoreMultiplier(state) > 1 && ' · 含倍率 ×' + getScenarioScoreMultiplier(state)}</div>
                 </div>
               </div>
             </div>
@@ -1439,6 +1449,7 @@ export const GraduationModal: React.FC<{
 
           {/* Right Graduation Report & NG+ Actions */}
           <div className="graduation-report">
+            <button className="btn btn-gold" onClick={() => setYearbook(true)}>📖 生成三年青春毕业纪念册</button>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
               <div className="item-card" style={{ textAlign: 'center', padding: 7 }}>
                 <div style={{ fontSize: 10.5, color: '#64748b' }}>大赛冠军</div>
@@ -1575,6 +1586,7 @@ export const SettingsModal: React.FC<{
   onUpdateSettings: (s: GameSettings) => void;
   onSaveSlot: (slotId: SaveSlotId) => void;
   onChangeUniform?: (uniformId: string) => void;
+  onTrialApply?: (game: GameState, restored: boolean) => void;
   onExportSave?: () => void;
   onImportSave?: (rawJson: string) => void;
   onReturnTitle: () => void;
@@ -1587,6 +1599,7 @@ export const SettingsModal: React.FC<{
   onUpdateSettings,
   onSaveSlot,
   onChangeUniform,
+  onTrialApply,
   onExportSave,
   onImportSave,
   onReturnTitle,
@@ -1722,7 +1735,10 @@ export const SettingsModal: React.FC<{
           </div>
         )}
 
-        {(onExportSave || onImportSave) && (
+        {IS_TAPTAP && state && onTrialApply ? <>
+          <TrialBackupPanel state={state} onApply={onTrialApply} />
+          <TrialLegalLinks />
+        </> : (onExportSave || onImportSave) && (
           <div className="item-card" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ fontWeight: 800, fontSize: 13 }}>📦 跨设备存档备份（Windows / 浏览器 / 安卓通用 JSON）</div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>

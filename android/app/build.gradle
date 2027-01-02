@@ -1,19 +1,43 @@
 apply plugin: 'com.android.application'
 
+// The regular Android build keeps its ID, resources and release settings.
+def trial = project.findProperty('academyTapTrial') == 'true'
+def channel = trial ? new groovy.json.JsonSlurper().parse(rootProject.file('../taptap.channel.json')) : null
+if (trial) {
+    layout.buildDirectory.set(file('build/taptap'))
+}
+
 android {
     namespace "com.aceacademy.baseball"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.aceacademy.baseball"
+        applicationId = trial ? channel.appId : 'com.aceacademy.baseball'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 19
-        versionName "5.1.1"
+        versionCode = trial ? channel.versionCode : 19
+        versionName = trial ? channel.versionName : '5.1.1'
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    if (trial) {
+        def staged = rootProject.file('../' + channel.stage + '/app/src/main/assets')
+        sourceSets.main.assets.setSrcDirs([staged])
+        ['release', 'debug'].each { variant ->
+            sourceSets[variant].manifest.srcFile 'src/trial/AndroidManifest.xml'
+            sourceSets[variant].res.srcDir 'src/trial/res'
+        }
+        tasks.matching { it.name == 'preBuild' }.configureEach {
+            doFirst {
+                def config = new groovy.json.JsonSlurper().parse(new File(staged, 'capacitor.config.json'))
+                if (config.appId != channel.appId || config.android.loggingBehavior != 'none' ||
+                    config.android.webContentsDebuggingEnabled != false || !new File(staged, 'public/index.html').isFile()) {
+                    throw new GradleException('Stage a complete TapTap build before packaging.')
+                }
+            }
         }
     }
     buildTypes {

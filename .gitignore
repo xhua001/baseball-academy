@@ -4,6 +4,11 @@ node_modules/
 # Web & Desktop build outputs
 dist/
 dist-win/
+dist-taptap/
+*.jks
+*.keystore
+*.p12
+*.dpapi
 *.local
 
 # Android build outputs

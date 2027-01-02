@@ -1,3 +1,4 @@
+import { getRetiredJerseyBonuses } from './teammateBondEngine';
 import { getCoachTalentBonuses } from './coachTalentEngine';
 import { GameState, Player, PlayerStats, Rarity } from './types';
 import { CONSUMABLE_MAP } from '../data/consumables';
@@ -21,13 +22,26 @@ export function growStat(value: number, amount: number, cap: number) {
   return Math.max(value, Math.min(cap, value + amount));
 }
 
+function studentBonuses(player: Player, state?: GameState) {
+  if (!state?.retiredJerseys?.length || !state.roster.some(p => p.id === player.id) ||
+      state.dynasty.alumniRoster.some(a => a.player.id === player.id)) return;
+  return getRetiredJerseyBonuses(state, player.position);
+}
+
 export function getStatCapsForPlayer(player: Player, state?: GameState): { statCap: number; velCap: number } {
+  const jersey = studentBonuses(player, state)?.statCapBonus ?? 0;
   const isSSR = player.rarity === 'SSR' || player.isEasterEggSSR;
   const bonus = (player.statCapBonus ?? 0) + (state ? getCoachTalentBonuses(state).statCapBonus : 0);
   return {
-    statCap: (player.isEasterEggSSR ? 115 : isSSR ? 110 : 99) + bonus,
+    statCap: (player.isEasterEggSSR ? 115 : isSSR ? 110 : 99) + bonus + jersey,
     velCap: Math.min(168, (player.isEasterEggSSR ? 168 : isSSR ? 165 : 160) + Math.min(4, Math.floor(bonus / 2))),
   };
+}
+
+export function grantTrainingExp(state: GameState, player: Player, amount: number) {
+  const bonus = studentBonuses(player, state)?.expBonusPct ?? 0;
+  const exp = Math.round(amount * (1 + bonus));
+  return { exp, ...grantPlayerExp(player, exp) };
 }
 
 export function grantPlayerExp(

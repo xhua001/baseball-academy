@@ -1,3 +1,4 @@
+import { adjustIncome } from '../engine/scenarioEngine';
 import React, { useState } from 'react';
 import { ExpeditionPanel } from './ExpeditionPanel';
 import { GameState } from '../engine/types';
@@ -101,7 +102,7 @@ export const ManagementModal: React.FC<Props> = ({
                 const level = st?.level ?? 1;
                 const sat = st?.satisfaction ?? 0;
                 const mult = getSponsorLevelMultiplier(level);
-                const curMonthly = Math.round(def.baseMonthlyFunds * mult);
+                const curMonthly = adjustIncome(state, Math.round(def.baseMonthlyFunds * mult));
 
                 return (
                   <div

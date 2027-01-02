@@ -1,3 +1,7 @@
+import { maybeTriggerLockerSkit } from './teammateBondEngine';
+import { refreshSeasonalMerchant } from './seasonalMerchantEngine';
+import { refreshMonthlyCommissions } from './questEngine';
+import { getScenarioScoreMultiplier } from './scenarioEngine';
 import type { GameState, NewGamePlusData, WeatherType } from './types';
 import { ensureHonorIdentity, syncHonorWall } from './honorWallStore';
 import { loadNewGamePlusData, saveGraduationToNewGamePlus } from './saveManager';
@@ -33,12 +37,14 @@ export function computeGraduationReport(state: GameState): {
   // Score one relationship, on the same 0–100 scale as legacy affection.
   const bestBond = Math.max(bestMgr?.affection ?? 0, ...Object.values(state.romance)
     .map(route => route.bondLevel * 10 + route.heartbeat / 2));
-  const totalScore =
+  const baseScore =
     state.reputation * 10 +
     state.championshipsCount * 450 +
     teamRating * 15 +
     state.discoveredComboIds.length * 40 +
     bestBond * 8;
+  const multiplier = getScenarioScoreMultiplier(state);
+  const totalScore = multiplier === 1 ? baseScore : Math.round(baseScore * multiplier);
 
   const finalRank: 'S' | 'A' | 'B' | 'C' =
     totalScore >= 3200
@@ -110,6 +116,9 @@ export function finishGraduation(
     state.gameSpeed = 1;
     // The school year is a grade (1–3). Elapsed months track years after graduation.
     state.month = 9;
+    refreshMonthlyCommissions(state);
+    refreshSeasonalMerchant(state);
+    maybeTriggerLockerSkit(state);
     state.dayProgress = 0;
     state.activeBracket = null;
     state.matchThisMonthDone = false;

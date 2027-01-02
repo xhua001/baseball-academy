@@ -1,0 +1,96 @@
+.yearbook, .date-play {
+  position: fixed;
+  inset: 0;
+  z-index: 135;
+  padding: max(10px, var(--safe-top)) max(16px, var(--safe-right)) max(10px, var(--safe-bottom)) max(16px, var(--safe-left));
+  background: radial-gradient(ellipse at 36% 35%, #344959, #101b30 80%);
+  display: grid;
+  align-items: center;
+  justify-content: center;
+  grid-template-rows: minmax(0, 1fr);
+  color: #fff6de;
+}
+.yearbook {
+  grid-template-columns: minmax(0, 1fr) min(34vw, 350px);
+  gap: 3vw;
+}
+.yearbook-paper {
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.yearbook-paper button {
+  cursor: zoom-in;
+  width: min(100%, calc((100dvh - max(10px, var(--safe-top)) - max(10px, var(--safe-bottom))) * 2 / 3));
+  margin: 0 auto;
+  padding: 0;
+  display: block;
+  border: 0;
+  background: #fff6de;
+  box-shadow: 0 6px 36px #060b1844;
+}
+.yearbook-paper button.zoom { width: min(100%, 1080px); cursor: zoom-out; }
+.yearbook canvas { width: 100%; height: auto; display: block; }
+.yearbook aside {
+  max-height: 100%;
+  overflow: auto;
+  padding: 8px;
+  display: grid;
+  gap: clamp(8px, 2.5vh, 22px);
+  line-height: 1.6;
+}
+.yearbook h2, .yearbook p, .date-card h2, .date-card p { margin: 0; }
+.yearbook h2, .yearbook small { color: #efc975; }
+.yearbook h2 { font: bold clamp(20px, 2.2vw, 30px) "Songti SC", SimSun, serif; }
+.date-play {
+  grid-template-columns: minmax(0, 990px);
+  background: radial-gradient(ellipse at 34% 27%, #774666, #111a36 86%);
+}
+.date-card {
+  display: grid;
+  grid-template-columns: 36% minmax(0, 1fr);
+  height: min(100%, 396px);
+  border-radius: 20px;
+  overflow: hidden;
+  background: #fff8e9;
+  color: #19304a;
+  box-shadow: 0 20px 60px #070e2655;
+  border: 2px solid #f6cd94;
+}
+.date-card .vn-stage { width: 100%; height: 100%; aspect-ratio: auto; }
+.date-card section {
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  gap: clamp(10px, 2.5vh, 20px);
+  padding: clamp(12px, 2.1vw, 30px);
+  overflow: auto;
+}
+.date-card header, .date-card h2 { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.date-card header { font-size: 14px; }
+.date-card header .btn { white-space: nowrap; }
+.date-card h2 { color: #a62a54; font-size: clamp(18px, 2vw, 24px); }
+.date-card small { font-size: 14px; color: #695269; }
+.date-card p { line-height: 1.6; font-weight: 700; font-size: clamp(15px, 1.4vw, 18px); }
+.date-card [role=status] b { color: #a62a54; }
+.date-card [role=status] p { margin-top: 8px; }
+.date-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.date-options .btn { padding: 6px; font-size: 15px; }
+.date-track { position: relative; border-radius: 9px; background: #263953; height: 18px; flex: none; margin: 5px 9px; }
+.date-track i { position: absolute; inset-block: 0; border-radius: 6px; background: #ffbe34; }
+.date-track span {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -65%);
+  color: #ff5076;
+  font-size: 25px;
+  text-shadow: 0 1px 2px white;
+}
+@media (max-height: 480px) {
+  .yearbook aside { font-size: 13px; line-height: 1.4; }
+  .yearbook aside .btn, .date-card .btn { min-height: 38px; padding: 5px 8px; }
+  .date-card { grid-template-columns: 32% minmax(0, 1fr); }
+  .date-card section { gap: 10px; padding: 10px 16px; }
+  .date-card small { font-size: 12px; }
+  .date-options .btn { font-size: 14px; }
+}

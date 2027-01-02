@@ -1,3 +1,4 @@
+import { adjustIncome } from './scenarioEngine';
 import { getCoachTalentBonuses } from './coachTalentEngine';
 import { GameState, Player, RivalSchoolDef } from './types';
 import { SPONSORS } from '../data/sponsors';
@@ -78,7 +79,7 @@ export function playNegotiationCard(
     const alreadyClaimedBonus = state.negotiationBonusClaimedIds.includes(next.sponsorId);
     const bonus = alreadyClaimedBonus
       ? 0
-      : Math.round(next.baseMonthlyFunds * gradeFactor * next.bonusMultiplier *
+      : adjustIncome(state, next.baseMonthlyFunds * gradeFactor * next.bonusMultiplier *
           sponsorshipMultiplier(state) * getCoachTalentBonuses(state).signingBonusMultiplier);
     const res = signSponsor(state, next.sponsorId);
     if (res.ok) {

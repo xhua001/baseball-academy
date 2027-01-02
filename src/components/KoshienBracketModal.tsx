@@ -1,3 +1,4 @@
+import { scenarioOpponent } from '../engine/scenarioEngine';
 import { RivalBadge } from './RivalBadge';
 import React, { useState } from 'react';
 import { GameState, MatchTournamentType, RivalSchoolDef } from '../engine/types';
@@ -187,10 +188,10 @@ export const KoshienBracketModal: React.FC<Props> = ({
             >
               <div>
                 <div style={{ fontWeight: 900, fontSize: 13.5, color: '#92400e' }}>
-                  🔥 下一战：{nextMatch.roundLabel} vs {nextMatch.rival.name}（战力 {nextMatch.rival.teamRating}）
+                  🔥 下一战：{nextMatch.roundLabel} vs {nextMatch.rival.name}（战力 {scenarioOpponent(state, nextMatch.rival).teamRating}）
                 </div>
                 <div style={{ fontSize: 11.5, color: '#78350f', marginTop: 2 }}>
-                  王牌：{nextMatch.rival.aceName}（{nextMatch.rival.aceVelocity}km/h） · 风格：{nextMatch.rival.style} · 🏆 胜出触发 3 选 1 招揽！<RivalBadge school={nextMatch.rival.id} />
+                  王牌：{nextMatch.rival.aceName}（{scenarioOpponent(state, nextMatch.rival).aceVelocity}km/h） · 风格：{nextMatch.rival.style} · 🏆 胜出触发 3 选 1 招揽！<RivalBadge school={nextMatch.rival.id} />
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 8 }}>

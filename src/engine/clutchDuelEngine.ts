@@ -1,3 +1,4 @@
+import { getActiveEquipmentSets } from '../data/equipmentSets';
 import type { ClutchDuelMode, ClutchGrade, GameSettings, GameState, MatchState, Player } from './types';
 import type { ZoneState } from './zoneAndSignatureEngine';
 import { getEffectiveStats } from './protagonist';
@@ -41,12 +42,13 @@ export function computeDuelWindows(player: Player, state: DuelState, mode: Clutc
   const bonuses = getCoachTalentBonuses(state);
   const talent = Math.max(0, Math.min(.5, state.talentSweetSpotBonus ?? bonuses.talentSweetSpotBonus));
   const scale = (1 + Math.min(130, ability) / 160 + (active ? .26 : 0) +
-    (move ? .16 : 0) + (player.equipmentIds.includes('heirloom_zhiqiu') ? .12 * bonuses.heirloomMultiplier : 0)) * (1 + talent);
+    (move ? .16 : 0) + (player.equipmentIds.includes('heirloom_zhiqiu') ? .12 * bonuses.heirloomMultiplier * (1 + getActiveEquipmentSets(player).heirloomAmplifyPct) : 0)) * (1 + talent);
   const risk = batting ? 1 : isCorner(targetZone) ? 1.21 : targetZone === 4 ? .9 : 1;
   return {
     perfectRadius: Math.min(.28, .085 * scale / risk),
     goodRadius: Math.min(.6, .21 * scale / risk),
-    speedFactor: risk * Math.max(.64, 1.2 - scale * .2),
+    speedFactor: risk * Math.max(.64, 1.2 - scale * .2) *
+      (state.challengeModifiers?.includes('mod_clutch_hard') ? 1.2 : 1),
   };
 }
 

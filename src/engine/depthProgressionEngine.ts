@@ -1,3 +1,4 @@
+import { recordQuestProgress } from './questEngine';
 import { getCoachTalentBonuses, getTrainingFatigue } from './coachTalentEngine';
 import {
   GameState,
@@ -21,7 +22,7 @@ import {
 import { equipmentMultiplier, grantEquipment } from './equipmentEngine';
 export * from './equipmentEngine';
 import { EQUIPMENT_MAP, EQUIPMENTS, TRAITS } from '../data/traits';
-import { getStatCapsForPlayer, grantPlayerExp, growStat } from './progressionEngine';
+import { getStatCapsForPlayer, grantTrainingExp, grantPlayerExp, growStat } from './progressionEngine';
 
 export const MAX_STAR = 5;
 
@@ -210,6 +211,7 @@ export function forgeUpgradeEquipment(
 
   state.forgeMaterials = (state.forgeMaterials ?? 0) - matCost;
   state.funds -= fundsCost;
+  recordQuestProgress(state, { gearForged: 1 });
   if (!state.equipmentStars) state.equipmentStars = {};
   const next = cur + 1;
   state.equipmentStars[equipId] = next;
@@ -942,7 +944,7 @@ export function finishExtractionCamp(
       learnOrUpgradeTraitStar(protag, item.refId, state);
     } else if (item.kind === 'exp' && item.amount) {
       for (const p of state.roster) {
-        grantPlayerExp(p, Math.round(item.amount * getHeroineActivePerks(state, 'lu_zhaoning').multiplier));
+        grantTrainingExp(state, p, Math.round(item.amount * getHeroineActivePerks(state, 'lu_zhaoning').multiplier));
       }
     }
   }

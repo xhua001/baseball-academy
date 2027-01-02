@@ -1,3 +1,4 @@
+import { PERSONALITY_META } from '../engine/teammateBondEngine';
 import { GameState, PlacedFacility, Player } from '../engine/types';
 import { FACILITY_MAP } from '../data/facilities';
 import { getWalkingSprite } from './playerArt';
@@ -69,7 +70,12 @@ function getMotionState(playerId: string): PlayerMotionState {
   return m;
 }
 
-function makeFacilityBubble(defId: string): { text: string; bg: string } | null {
+function makeFacilityBubble(defId: string, player: Player): { text: string; bg: string } | null {
+  if (player.personality && Math.random() < .35) {
+    const lines = PERSONALITY_META[player.personality].quips;
+    player.activityText = lines[Math.floor(Math.random() * lines.length)];
+    return { text: player.activityText, bg: '#225479' };
+  }
   const def = FACILITY_MAP[defId];
   if (!def) return null;
   if (def.pointOutput.batting) return { text: '+打击', bg: '#dc2626' };
@@ -219,7 +225,8 @@ function drawCampusFacility(
   combo: boolean,
   alpha: number,
   scene: CampusScene,
-  labels?: LabelCollect
+  labels?: LabelCollect,
+  jerseys?: GameState['retiredJerseys']
 ) {
   const def = FACILITY_MAP[fac.defId];
   if (!def) return;
@@ -246,6 +253,22 @@ function drawCampusFacility(
     const wide = fac.defId === 'pro_stadium';
     const tier = wide || scene.tier === 3 ? 3 : 2;
     drawBallpark(ctx, sx, sy, z, tier, wide);
+    if (jerseys?.length) {
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.scale(z, z);
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'center';
+      jerseys.forEach((j, i) => {
+        const x = (i % 2 ? 1 : -1) * (12 + Math.floor(i / 2) * 18);
+        const y = Math.abs(x) / 2 - 5;
+        ctx.fillStyle = '#17334f';
+        ctx.fillRect(x - 8, y - 10, 16, 12);
+        ctx.fillStyle = '#ffde84';
+        ctx.fillText(String(j.jerseyNumber), x, y);
+      });
+      ctx.restore();
+    }
     top = sy - (tier === 3 || night ? 28 : 2) * z;
   } else {
     top = drawFacilityArt(ctx, fac.defId, sx, sy, z);
@@ -518,7 +541,8 @@ export function renderIsometricCampus(
           comboUids.has(fac.uid),
           1,
           scene,
-          labels
+          labels,
+          state.retiredJerseys
         ),
     });
   }
@@ -787,7 +811,7 @@ export function stepCampusChibiMovement(state: GameState, dtSec: number): void {
     if (motion.dwellLeft > 0) {
       motion.dwellLeft -= dtSec;
       if (!motion.bubble && motion.dwellFacDefId && Math.random() < 0.08) {
-        const b = makeFacilityBubble(motion.dwellFacDefId);
+        const b = makeFacilityBubble(motion.dwellFacDefId, p);
         if (b) {
           motion.bubble = { text: b.text, bg: b.bg, age: 0, maxAge: 1.5 };
         }
@@ -861,7 +885,7 @@ export function stepCampusChibiMovement(state: GameState, dtSec: number): void {
       motion.waypoints.shift();
       if (motion.waypoints.length === 0 && motion.dwellFacDefId) {
         motion.dwellLeft = 1.5 + Math.random() * 1.3;
-        const b = makeFacilityBubble(motion.dwellFacDefId);
+        const b = makeFacilityBubble(motion.dwellFacDefId, p);
         if (b) {
           motion.bubble = { text: b.text, bg: b.bg, age: 0, maxAge: 1.5 };
         }
